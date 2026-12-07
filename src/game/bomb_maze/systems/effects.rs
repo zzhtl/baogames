@@ -1,5 +1,7 @@
 use bevy::prelude::*;
 
+use crate::game::storybook::TileArt;
+
 use super::super::components::{BMBomb, BMEnemy, BMExit, BMPlayer, BMPowerup};
 
 pub fn bm_actor_visual_update(
@@ -33,11 +35,23 @@ pub fn bm_bomb_visual_update(mut bombs: Query<(&BMBomb, &mut Transform)>) {
 
 pub fn bm_item_visual_update(
     time: Res<Time>,
-    mut exits: Query<&mut Transform, (With<BMExit>, Without<BMPowerup>)>,
+    enemies: Query<(), With<BMEnemy>>,
+    mut exits: Query<(&mut Transform, &mut Sprite), With<BMExit>>,
     mut powerups: Query<&mut Transform, (With<BMPowerup>, Without<BMExit>)>,
 ) {
     let t = time.elapsed_secs();
-    for mut transform in &mut exits {
+    for (mut transform, mut sprite) in &mut exits {
+        let frame = Some(
+            if enemies.is_empty() {
+                TileArt::OpenGate
+            } else {
+                TileArt::ClosedGate
+            }
+            .rect(),
+        );
+        if sprite.rect != frame {
+            sprite.rect = frame;
+        }
         let pulse = 1.0 + (t * 5.0).sin() * 0.07;
         transform.scale = Vec3::new(pulse, pulse, 1.0);
         transform.rotation = Quat::from_rotation_z((t * 2.5).sin() * 0.04);

@@ -1,21 +1,19 @@
 use bevy::prelude::*;
 
-use crate::common::constants::{FONT_BODY};
-use bevy::sprite::Anchor;
-use crate::common::px::px;
-use crate::common::theme::{ACCENT, SURFACE, TEXT_MUTED, TEXT_PRIMARY};
-use crate::common::render::{UiFont, attach_sprite_parts};
-use crate::game::hud::{hud_bar, hud_text_anchored};
-use crate::game::model::GameEntity;
+use crate::common::render::UiFont;
+use crate::game::model::{GameEntity, GameKind};
+use crate::game::storybook::{self, StoryArt, TileArt};
 
 use super::components::*;
 use super::constants::*;
 use super::resources::{SokobanControls, SokobanStage, Tile};
-use super::sprites::{
-    BOX_DONE, BOX_WOOD, FLOOR_TILE, GOAL_TILE, SOKO_PLAYER, TILE_CANONICAL, WALL_TILE,
-};
-
-pub fn setup_stage(commands: &mut Commands, font: &UiFont, hud_root: Entity, level: u8) {
+pub fn setup_stage(
+    commands: &mut Commands,
+    font: &UiFont,
+    art: &StoryArt,
+    hud_root: Entity,
+    level: u8,
+) {
     commands.insert_resource(SokobanControls::default());
     let idx = (level.clamp(1, 10) - 1) as usize;
     let lines = LEVELS[idx];
@@ -29,6 +27,14 @@ pub fn setup_stage(commands: &mut Commands, font: &UiFont, hud_root: Entity, lev
         total_h * 0.5 - cell_size * 0.5 + BOARD_CENTER_Y,
     );
 
+    art.plaque(
+        commands,
+        Vec2::new(0.0, BOARD_CENTER_Y),
+        Vec2::new(total_w, total_h) + Vec2::splat(12.0),
+        Color::srgb(0.39, 0.45, 0.35),
+        storybook::EDGE,
+        -1.0,
+    );
     for r in 0..rows as i32 {
         for c in 0..cols as i32 {
             let tile = tiles[(r as u32 * cols + c as u32) as usize];
@@ -36,7 +42,31 @@ pub fn setup_stage(commands: &mut Commands, font: &UiFont, hud_root: Entity, lev
                 origin.x + c as f32 * cell_size,
                 origin.y - r as f32 * cell_size,
             );
-            spawn_tile(commands, center, cell_size, tile);
+            let mut floor = StoryArt::picture(&art.floor, Vec2::splat(cell_size));
+            floor.color = if (c + r) % 2 == 0 {
+                Color::srgb(0.88, 0.97, 0.92)
+            } else {
+                Color::srgb(0.91, 0.99, 0.94)
+            };
+            commands.spawn((
+                floor,
+                Transform::from_translation(center.extend(0.0)),
+                SokoTileSprite,
+                GameEntity,
+            ));
+            let overlay = match tile {
+                Tile::Wall => Some(art.tile(TileArt::Stone, cell_size)),
+                Tile::Goal => Some(art.tile(TileArt::Target, cell_size * 0.78)),
+                Tile::Floor => None,
+            };
+            if let Some(mut sprite) = overlay {
+                sprite.flip_x = tile == Tile::Wall && (c + 2 * r) % 3 == 0;
+                commands.spawn((
+                    sprite,
+                    Transform::from_translation(center.extend(0.15)),
+                    GameEntity,
+                ));
+            }
         }
     }
 
@@ -46,16 +76,40 @@ pub fn setup_stage(commands: &mut Commands, font: &UiFont, hud_root: Entity, lev
             origin.y - r as f32 * cell_size,
         );
         let on_goal = tiles[(r as u32 * cols + c as u32) as usize] == Tile::Goal;
-        spawn_box(commands, center, cell_size, i, on_goal);
+        let frame = if on_goal {
+            TileArt::Delivered
+        } else {
+            TileArt::Parcel
+        };
+        commands.spawn((
+            art.tile(frame, cell_size * 0.87),
+            Transform::from_translation(center.extend(0.5)),
+            SokoBox {
+                index: i,
+                on_goal,
+                settle: 0.0,
+            },
+            GameEntity,
+        ));
     }
 
     let player_center = Vec2::new(
         origin.x + player.0 as f32 * cell_size,
         origin.y - player.1 as f32 * cell_size,
     );
-    spawn_player(commands, player_center, cell_size);
-
-    spawn_hud(commands, font, hud_root);
+    commands.spawn((
+        StoryArt::picture(&art.guide, Vec2::splat(cell_size * 0.82)),
+        Transform::from_translation(player_center.extend(1.0)),
+        SokoPlayer,
+        GameEntity,
+    ));
+    art.map_hud(
+        commands,
+        font,
+        hud_root,
+        GameKind::Sokoban,
+        (SokobanHud, SokobanScoreHud, SokobanMessage),
+    );
 
     let total_time = LEVEL_TIME[idx];
     commands.insert_resource(SokobanStage {
@@ -73,16 +127,14 @@ pub fn setup_stage(commands: &mut Commands, font: &UiFont, hud_root: Entity, lev
         pushes: 0,
         time_left: total_time,
         move_cd: 0.0,
-        message: "推箱到目标点".to_string(),
+        message: "把星星箱推到星星垫".to_string(),
         message_clock: 2.4,
         history: Vec::new(),
     });
 }
 
 /// 解析关卡字符串。抽出来便于单元测试。
-pub fn parse_level(
-    lines: &[&str],
-) -> (u32, u32, Vec<Tile>, Vec<(i32, i32)>, (i32, i32)) {
+pub fn parse_level(lines: &[&str]) -> (u32, u32, Vec<Tile>, Vec<(i32, i32)>, (i32, i32)) {
     let rows = lines.len() as u32;
     let cols = lines
         .iter()
@@ -120,101 +172,4 @@ pub fn parse_level(
         // 行尾不足补齐为 Floor（vec! 已默认 Floor，无需处理）
     }
     (cols, rows, tiles, boxes, player)
-}
-
-/// 地块组节点：透明占位 + 整体缩放 + SpriteDef 子块（与离线预览同源）。
-fn spawn_tile(commands: &mut Commands, center: Vec2, size: f32, tile: Tile) {
-    let def = match tile {
-        Tile::Wall => &WALL_TILE,
-        Tile::Floor => &FLOOR_TILE,
-        Tile::Goal => &GOAL_TILE,
-    };
-    let group = commands
-        .spawn((
-            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.0), Vec2::splat(TILE_CANONICAL)),
-            Transform::from_translation(center.extend(0.0))
-                .with_scale(Vec3::splat(size / TILE_CANONICAL)),
-            SokoTileSprite,
-            GameEntity,
-        ))
-        .id();
-    attach_sprite_parts(commands, group, def, GameEntity);
-}
-
-fn spawn_box(commands: &mut Commands, center: Vec2, size: f32, index: usize, on_goal: bool) {
-    let parent = commands
-        .spawn((
-            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.0), Vec2::splat(size)),
-            Transform::from_translation(center.extend(0.5))
-                .with_scale(Vec3::splat(size / TILE_CANONICAL)),
-            SokoBox { index },
-            GameEntity,
-        ))
-        .id();
-    // 普通 / 完成两个互斥显示的组
-    let normal = commands
-        .spawn((
-            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.0), Vec2::splat(TILE_CANONICAL)),
-            Transform::from_xyz(0.0, 0.0, 0.1),
-            if on_goal {
-                Visibility::Hidden
-            } else {
-                Visibility::Inherited
-            },
-            SokoBoxNormal,
-            GameEntity,
-            ChildOf(parent),
-        ))
-        .id();
-    attach_sprite_parts(commands, normal, &BOX_WOOD, GameEntity);
-    let done = commands
-        .spawn((
-            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.0), Vec2::splat(TILE_CANONICAL)),
-            Transform::from_xyz(0.0, 0.0, 0.1),
-            if on_goal {
-                Visibility::Inherited
-            } else {
-                Visibility::Hidden
-            },
-            SokoBoxDone,
-            GameEntity,
-            ChildOf(parent),
-        ))
-        .id();
-    attach_sprite_parts(commands, done, &BOX_DONE, GameEntity);
-}
-
-fn spawn_player(commands: &mut Commands, center: Vec2, size: f32) {
-    let parent = commands
-        .spawn((
-            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.0), Vec2::splat(size)),
-            Transform::from_translation(center.extend(1.0))
-                .with_scale(Vec3::splat(size / TILE_CANONICAL)),
-            SokoPlayer,
-            GameEntity,
-        ))
-        .id();
-    attach_sprite_parts(commands, parent, &SOKO_PLAYER, GameEntity);
-}
-
-fn spawn_hud(commands: &mut Commands, font: &UiFont, hud_root: Entity) {
-    hud_bar(commands, hud_root, 82.0, SURFACE, Color::srgb(0.86, 0.62, 0.32));
-    hud_text_anchored(
-        commands, font, hud_root, "推箱子",
-        Vec2::new(px(-113.0), px(82.0)), FONT_BODY, TEXT_PRIMARY, Anchor::CENTER_LEFT, (),
-    );
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(113.0), px(82.0)),
-        FONT_BODY, ACCENT, Anchor::CENTER_RIGHT, SokobanHud,
-    );
-
-    hud_bar(commands, hud_root, -82.0, SURFACE, Color::srgb(0.86, 0.62, 0.32));
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(-113.0), px(-82.0)),
-        FONT_BODY, TEXT_MUTED, Anchor::CENTER_LEFT, SokobanScoreHud,
-    );
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(113.0), px(-82.0)),
-        FONT_BODY, ACCENT, Anchor::CENTER_RIGHT, SokobanMessage,
-    );
 }

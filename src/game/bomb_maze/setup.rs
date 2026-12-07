@@ -2,24 +2,27 @@ use bevy::prelude::*;
 use rand::prelude::*;
 use std::time::Duration;
 
-use crate::common::constants::{FONT_BODY};
-use crate::common::render::{UiFont, attach_sprite_parts, rect, text};
-use crate::common::sprite_def::SpriteDef;
+use crate::common::render::{UiFont, text};
+use crate::game::hud::hud_text_anchored;
+use crate::game::model::{Collider, GameEntity, GameKind};
+use crate::game::storybook::{self, Arcade, StoryArt, TileArt};
 use bevy::sprite::Anchor;
-use crate::common::px::px;
-use crate::game::hud::{hud_text, hud_text_anchored};
-use crate::game::model::{Collider, GameEntity};
 
 use super::components::*;
 use super::constants::*;
 use super::geometry::{in_safe_zone, is_border, is_pillar, tile_center};
 use super::resources::{BMControls, BMStage};
-use super::sprites::*;
 
 // ========== 关卡建图 ==========
-pub fn setup_stage(commands: &mut Commands, font: &UiFont, hud_root: Entity, level: u8) {
+pub fn setup_stage(
+    commands: &mut Commands,
+    font: &UiFont,
+    art: &StoryArt,
+    hud_root: Entity,
+    level: u8,
+) {
     commands.insert_resource(BMControls::default());
-    paint_field(commands);
+    paint_field(commands, art);
 
     let mut rng = thread_rng();
     let soft_cells = generate_soft_cells(&mut rng);
@@ -29,7 +32,7 @@ pub fn setup_stage(commands: &mut Commands, font: &UiFont, hud_root: Entity, lev
     for c in 0..BM_COLS {
         for r in 0..BM_ROWS {
             if is_border(c, r) || is_pillar(c, r) {
-                spawn_hard_wall(commands, c, r);
+                spawn_hard_wall(commands, art, c, r);
             }
         }
     }
@@ -39,12 +42,12 @@ pub fn setup_stage(commands: &mut Commands, font: &UiFont, hud_root: Entity, lev
             .get(&(*c, *r))
             .copied()
             .unwrap_or(HiddenItem::Nothing);
-        spawn_soft_wall(commands, *c, *r, hides);
+        spawn_soft_wall(commands, art, *c, *r, hides);
     }
 
     // 玩家
-    spawn_bm_player(commands, 0, P1_SPAWN);
-    spawn_bm_player(commands, 1, P2_SPAWN);
+    spawn_bm_player(commands, art, 0, P1_SPAWN);
+    spawn_bm_player(commands, art, 1, P2_SPAWN);
 
     // 敌人：等级越高越多种
     let enemies = pick_enemies_for_level(level);
@@ -52,10 +55,10 @@ pub fn setup_stage(commands: &mut Commands, font: &UiFont, hud_root: Entity, lev
     spawn_cells.shuffle(&mut rng);
     for (i, kind) in enemies.iter().enumerate() {
         let (c, r) = spawn_cells[i % spawn_cells.len()];
-        spawn_bm_enemy(commands, c, r, *kind);
+        spawn_bm_enemy(commands, art, c, r, *kind);
     }
 
-    spawn_hud(commands, font, hud_root, level);
+    spawn_hud(commands, font, art, hud_root, level);
 
     commands.insert_resource(BMStage {
         level,
@@ -90,7 +93,11 @@ fn decide_hidden_items(
     level: u8,
 ) -> std::collections::HashMap<(i32, i32), HiddenItem> {
     let mut map = std::collections::HashMap::new();
-    let exit_idx = if !soft_cells.is_empty() { Some(0_usize) } else { None };
+    let exit_idx = if !soft_cells.is_empty() {
+        Some(0_usize)
+    } else {
+        None
+    };
     let powerup_count = (3 + (level / 2) as usize).min(soft_cells.len().saturating_sub(1));
     let powerup_kinds = pick_powerup_kinds(level, powerup_count);
 
@@ -171,152 +178,95 @@ fn enemy_spawn_cells() -> Vec<(i32, i32)> {
 }
 
 // ========== 绘制 / 实体生成 ==========
-fn paint_field(commands: &mut Commands) {
-    // 草地底色
-    rect(
+fn paint_field(commands: &mut Commands, art: &StoryArt) {
+    art.plaque(
         commands,
         Vec2::new(BM_OFFSET_X, BM_OFFSET_Y),
-        Vec2::new(BM_PLAY_W, BM_PLAY_H),
-        Color::srgb(0.18, 0.32, 0.18),
-        GameEntity,
-    )
-    .insert(Transform::from_translation(Vec3::new(
-        BM_OFFSET_X,
-        BM_OFFSET_Y,
-        Z_FLOOR,
-    )));
-
-    // 浅色横纹做点装饰
-    for r in 0..BM_ROWS {
-        let y = BM_OFFSET_Y + BM_PLAY_H * 0.5 - r as f32 * BM_TILE - BM_TILE * 0.5;
-        let color = if r % 2 == 0 {
-            Color::srgba(1.0, 1.0, 1.0, 0.04)
-        } else {
-            Color::srgba(0.0, 0.0, 0.0, 0.06)
-        };
-        commands.spawn((
-            Sprite::from_color(color, Vec2::new(BM_PLAY_W - 4.0, BM_TILE - 2.0)),
-            Transform::from_translation(Vec3::new(BM_OFFSET_X, y, Z_GRID)),
-            GameEntity,
-        ));
-    }
-
-    // 外框
-    let frame = 5.0;
-    let outer_w = BM_PLAY_W + frame * 2.0;
-    let outer_h = BM_PLAY_H + frame * 2.0;
-    let frame_color = Color::srgb(0.25, 0.18, 0.1);
-    rect(
-        commands,
-        Vec2::new(BM_OFFSET_X, BM_OFFSET_Y + BM_PLAY_H * 0.5 + frame * 0.5),
-        Vec2::new(outer_w, frame),
-        frame_color,
-        GameEntity,
+        Vec2::new(BM_PLAY_W, BM_PLAY_H) + Vec2::splat(8.0),
+        storybook::PINE,
+        storybook::EDGE,
+        Z_FLOOR - 0.4,
     );
-    rect(
-        commands,
-        Vec2::new(BM_OFFSET_X, BM_OFFSET_Y - BM_PLAY_H * 0.5 - frame * 0.5),
-        Vec2::new(outer_w, frame),
-        frame_color,
-        GameEntity,
-    );
-    rect(
-        commands,
-        Vec2::new(BM_OFFSET_X - BM_PLAY_W * 0.5 - frame * 0.5, BM_OFFSET_Y),
-        Vec2::new(frame, outer_h),
-        frame_color,
-        GameEntity,
-    );
-    rect(
-        commands,
-        Vec2::new(BM_OFFSET_X + BM_PLAY_W * 0.5 + frame * 0.5, BM_OFFSET_Y),
-        Vec2::new(frame, outer_h),
-        frame_color,
-        GameEntity,
-    );
-}
-
-fn enemy_def(kind: EnemyKind) -> &'static SpriteDef {
-    match kind {
-        EnemyKind::Balloom => &ENEMY_BALLOOM,
-        EnemyKind::Oneal => &ENEMY_ONEAL,
-        EnemyKind::Doll => &ENEMY_DOLL,
-        EnemyKind::Kondoria => &ENEMY_KONDORIA,
+    for row in 0..BM_ROWS {
+        for col in 0..BM_COLS {
+            let mut tile = StoryArt::picture(&art.floor, Vec2::splat(BM_TILE));
+            tile.color = if (col + row) % 2 == 0 {
+                Color::srgb(0.86, 0.96, 0.87)
+            } else {
+                Color::srgb(0.82, 0.94, 0.85)
+            };
+            commands.spawn((
+                tile,
+                Transform::from_translation(tile_center(col, row).extend(Z_GRID)),
+                GameEntity,
+            ));
+        }
     }
 }
-
-fn spawn_hard_wall(commands: &mut Commands, col: i32, row: i32) {
-    let pos = tile_center(col, row);
-    let parent = commands
-        .spawn((
-            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.0), Vec2::splat(BM_TILE)),
-            Transform::from_translation(pos.extend(Z_TILE)),
-            BMHardWall,
-            BMTilePos { col, row },
-            GameEntity,
-        ))
-        .id();
-    attach_sprite_parts(commands, parent, &HARD_WALL, GameEntity);
+fn spawn_hard_wall(commands: &mut Commands, art: &StoryArt, col: i32, row: i32) {
+    let mut tile = art.tile(TileArt::Stone, BM_TILE + 0.5);
+    tile.flip_x = (col + row) % 3 == 0;
+    commands.spawn((
+        tile,
+        Transform::from_translation(tile_center(col, row).extend(Z_TILE)),
+        BMHardWall,
+        BMTilePos { col, row },
+        GameEntity,
+    ));
 }
-
-fn spawn_soft_wall(commands: &mut Commands, col: i32, row: i32, hides: HiddenItem) {
-    let pos = tile_center(col, row);
-    let parent = commands
-        .spawn((
-            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.0), Vec2::splat(BM_TILE - 1.0)),
-            Transform::from_translation(pos.extend(Z_TILE)),
-            BMSoftWall { hides },
-            BMTilePos { col, row },
-            Collider {
-                size: Vec2::splat(BM_TILE - 2.0),
-            },
-            GameEntity,
-        ))
-        .id();
-    attach_sprite_parts(commands, parent, &SOFT_WALL, GameEntity);
+fn spawn_soft_wall(commands: &mut Commands, art: &StoryArt, col: i32, row: i32, hides: HiddenItem) {
+    let mut tile = art.tile(TileArt::Brick, BM_TILE - 0.6);
+    tile.flip_x = (col + row) % 2 == 0;
+    commands.spawn((
+        tile,
+        Transform::from_translation(tile_center(col, row).extend(Z_TILE)),
+        BMSoftWall { hides },
+        BMTilePos { col, row },
+        Collider {
+            size: Vec2::splat(BM_TILE - 2.0),
+        },
+        GameEntity,
+    ));
 }
-
-pub fn spawn_bm_player(commands: &mut Commands, id: usize, spawn: (i32, i32)) {
-    let pos = tile_center(spawn.0, spawn.1);
-    let def = if id == 0 { &BM_PLAYER1 } else { &BM_PLAYER2 };
-    let parent = commands
-        .spawn((
-            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.0), Vec2::splat(BM_PLAYER_SIZE)),
-            Transform::from_translation(pos.extend(Z_ACTOR)),
-            BMPlayer::new(id),
-            Collider {
-                size: Vec2::splat(BM_PLAYER_SIZE - 4.0),
-            },
-            GameEntity,
-        ))
-        .id();
-    attach_sprite_parts(commands, parent, def, GameEntity);
+pub fn spawn_bm_player(commands: &mut Commands, art: &StoryArt, id: usize, spawn: (i32, i32)) {
+    let form = if id == 0 { Arcade::Blue } else { Arcade::Red };
+    commands.spawn((
+        art.arcade(form, BM_PLAYER_SIZE + 5.0),
+        Transform::from_translation(tile_center(spawn.0, spawn.1).extend(Z_ACTOR)),
+        BMPlayer::new(id),
+        Collider {
+            size: Vec2::splat(BM_PLAYER_SIZE - 4.0),
+        },
+        GameEntity,
+    ));
 }
-
-fn spawn_bm_enemy(commands: &mut Commands, col: i32, row: i32, kind: EnemyKind) {
-    let pos = tile_center(col, row);
+fn spawn_bm_enemy(commands: &mut Commands, art: &StoryArt, col: i32, row: i32, kind: EnemyKind) {
+    let form = match kind {
+        EnemyKind::Balloom => Arcade::Balloon,
+        EnemyKind::Oneal => Arcade::Orange,
+        EnemyKind::Doll => Arcade::Doll,
+        EnemyKind::Kondoria => Arcade::Bat,
+    };
     let mut rng = thread_rng();
-    let dir = *Dir4::all().choose(&mut rng).unwrap();
-    let parent = commands
-        .spawn((
-            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.0), Vec2::splat(BM_ENEMY_SIZE)),
-            Transform::from_translation(pos.extend(Z_ACTOR - 0.05)),
-            BMEnemy {
-                kind,
-                dir,
-                change_timer: rng.gen_range(0.8..2.4),
-            },
-            Collider {
-                size: Vec2::splat(BM_ENEMY_SIZE - 4.0),
-            },
-            GameEntity,
-        ))
-        .id();
-    attach_sprite_parts(commands, parent, enemy_def(kind), GameEntity);
+    let dir = *Dir4::all().choose(&mut rng).expect("四向移动含有方向");
+    commands.spawn((
+        art.arcade(form, BM_ENEMY_SIZE + 3.0),
+        Transform::from_translation(tile_center(col, row).extend(Z_ACTOR - 0.05)),
+        BMEnemy {
+            kind,
+            dir,
+            change_timer: rng.gen_range(0.8..2.4),
+        },
+        Collider {
+            size: Vec2::splat(BM_ENEMY_SIZE - 4.0),
+        },
+        GameEntity,
+    ));
 }
 
 pub fn spawn_bm_bomb(
     commands: &mut Commands,
+    art: &StoryArt,
     col: i32,
     row: i32,
     range: i32,
@@ -324,9 +274,9 @@ pub fn spawn_bm_bomb(
     remote: bool,
 ) -> Entity {
     let pos = tile_center(col, row);
-    let parent = commands
+    commands
         .spawn((
-            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.0), Vec2::splat(BM_BOMB_SIZE)),
+            art.arcade(Arcade::Bomb, BM_BOMB_SIZE),
             Transform::from_translation(pos.extend(Z_BOMB)),
             BMBomb {
                 fuse: Timer::new(
@@ -348,30 +298,26 @@ pub fn spawn_bm_bomb(
             },
             GameEntity,
         ))
-        .id();
-    attach_sprite_parts(commands, parent, &BOMB_DEF, GameEntity);
-    parent
+        .id()
 }
 
-pub fn spawn_bm_flame(commands: &mut Commands, pos: Vec2, _color: Color) {
-    let parent = commands
-        .spawn((
-            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.0), Vec2::splat(BM_FLAME_SIZE)),
-            Transform::from_translation(pos.extend(Z_FLAME)),
-            BMFlame {
-                timer: Timer::new(Duration::from_secs_f32(BM_FLAME_LIFE), TimerMode::Once),
-            },
-            Collider {
-                size: Vec2::splat(BM_FLAME_SIZE - 6.0),
-            },
-            GameEntity,
-        ))
-        .id();
-    attach_sprite_parts(commands, parent, &FLAME_DEF, GameEntity);
+pub fn spawn_bm_flame(commands: &mut Commands, art: &StoryArt, pos: Vec2) {
+    commands.spawn((
+        art.arcade(Arcade::Burst, BM_FLAME_SIZE),
+        Transform::from_translation(pos.extend(Z_FLAME)),
+        BMFlame {
+            timer: Timer::new(Duration::from_secs_f32(BM_FLAME_LIFE), TimerMode::Once),
+        },
+        Collider {
+            size: Vec2::splat(BM_FLAME_SIZE - 6.0),
+        },
+        GameEntity,
+    ));
 }
 
 pub fn spawn_bm_powerup(
     commands: &mut Commands,
+    art: &StoryArt,
     col: i32,
     row: i32,
     kind: PowerupKind,
@@ -381,7 +327,7 @@ pub fn spawn_bm_powerup(
     let bg = kind.color();
     let parent = commands
         .spawn((
-            Sprite::from_color(bg, Vec2::splat(BM_TILE - 8.0)),
+            art.rounded(Vec2::splat(BM_TILE - 8.0), bg),
             Transform::from_translation(pos.extend(Z_ITEM)),
             BMPowerup { kind },
             BMTilePos { col, row },
@@ -394,91 +340,126 @@ pub fn spawn_bm_powerup(
     // 内框
     commands
         .spawn((
-            Sprite::from_color(Color::srgb(0.1, 0.1, 0.12), Vec2::splat(BM_TILE - 14.0)),
+            art.rounded(Vec2::splat(BM_TILE - 14.0), storybook::INK),
             Transform::from_translation(Vec3::new(0.0, 0.0, 0.05)),
             GameEntity,
         ))
         .insert(ChildOf(parent));
     // 标签字
-    text(commands, font, kind.label(), Vec2::ZERO, 16.0, bg, GameEntity)
-        .insert(Transform::from_translation(Vec3::new(0.0, 0.0, 0.1)))
-        .insert(ChildOf(parent));
+    text(
+        commands,
+        font,
+        kind.label(),
+        Vec2::ZERO,
+        16.0,
+        bg,
+        GameEntity,
+    )
+    .insert(Transform::from_translation(Vec3::new(0.0, 0.0, 0.1)))
+    .insert(ChildOf(parent));
 }
 
-pub fn spawn_bm_exit(commands: &mut Commands, col: i32, row: i32) {
-    let pos = tile_center(col, row);
-    let parent = commands
-        .spawn((
-            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.0), Vec2::splat(BM_TILE - 6.0)),
-            Transform::from_translation(pos.extend(Z_ITEM)),
-            BMExit,
-            BMTilePos { col, row },
-            Collider {
-                size: Vec2::splat(BM_TILE - 8.0),
-            },
-            GameEntity,
-        ))
-        .id();
-    attach_sprite_parts(commands, parent, &EXIT_DEF, GameEntity);
+pub fn spawn_bm_exit(commands: &mut Commands, art: &StoryArt, col: i32, row: i32) {
+    commands.spawn((
+        art.tile(TileArt::ClosedGate, BM_TILE - 2.0),
+        Transform::from_translation(tile_center(col, row).extend(Z_ITEM)),
+        BMExit,
+        BMTilePos { col, row },
+        Collider {
+            size: Vec2::splat(BM_TILE - 8.0),
+        },
+        GameEntity,
+    ));
 }
 
-// ========== HUD ==========
-fn spawn_hud(commands: &mut Commands, font: &UiFont, hud_root: Entity, level: u8) {
-    // 迷宫 15×11 格、每格 12 画布像素 = 180 像素宽，右侧只剩 54 像素给信息栏，
-    // 所以标签用 2 字、数值右对齐贴住画布右缘。
-    const LEFT: f32 = 66.0;
-    const RIGHT: f32 = 116.0;
-    let label_color = Color::srgb(0.68, 0.64, 0.60);
-
-    hud_text(
-        commands, font, hud_root, "炸弹迷宫",
-        Vec2::new(px(91.0), px(76.0)), FONT_BODY, Color::srgb(0.95, 0.78, 0.32), (),
+fn spawn_hud(commands: &mut Commands, font: &UiFont, art: &StoryArt, root: Entity, level: u8) {
+    art.map_hud(
+        commands,
+        font,
+        root,
+        GameKind::BombMaze,
+        (BMHud::Time, BMHud::Score, BMHud::Status),
     );
-
-    let stats: [(&str, f32, String, Color, BMHud); 4] = [
-        ("关卡", 58.0, format!("{level}"), Color::srgb(1.0, 0.85, 0.3), BMHud::Stage),
-        ("时间", 44.0, "200".into(), Color::srgb(0.45, 0.85, 1.0), BMHud::Time),
-        ("得分", 30.0, "0".into(), Color::srgb(0.95, 0.6, 0.4), BMHud::Score),
-        ("敌人", 16.0, "-".into(), Color::srgb(0.95, 0.4, 0.4), BMHud::Enemies),
-    ];
-    for (name, y, value, value_color, marker) in stats {
-        hud_text_anchored(
-            commands, font, hud_root, name, Vec2::new(px(LEFT), px(y)),
-            FONT_BODY, label_color, Anchor::CENTER_LEFT, (),
+    let x = 268.0;
+    for y in [133.0, 4.0, -127.0] {
+        let card = art.plaque(
+            commands,
+            Vec2::new(x, y),
+            Vec2::new(145.0, 114.0),
+            storybook::CREAM,
+            storybook::EDGE,
+            0.0,
         );
-        hud_text_anchored(
-            commands, font, hud_root, &value, Vec2::new(px(RIGHT), px(y)),
-            FONT_BODY, value_color, Anchor::CENTER_RIGHT, marker,
-        );
+        commands.entity(card).insert(ChildOf(root));
     }
-
-    // P1 / P2：命数与道具等级各占一行
-    for (i, (name, color, lives, power)) in [
-        ("P1", Color::srgb(0.4, 0.66, 0.96), BMHud::P1Lives, BMHud::P1Power),
-        ("P2", Color::srgb(0.96, 0.45, 0.45), BMHud::P2Lives, BMHud::P2Power),
+    hud_text_anchored(
+        commands,
+        font,
+        root,
+        &format!("第 {level} 关"),
+        Vec2::new(x, 154.0),
+        23.0,
+        storybook::INK,
+        Anchor::CENTER,
+        BMHud::Stage,
+    );
+    hud_text_anchored(
+        commands,
+        font,
+        root,
+        "",
+        Vec2::new(x, 110.0),
+        17.0,
+        storybook::PINE,
+        Anchor::CENTER,
+        BMHud::Enemies,
+    );
+    for (i, (name, icon, lives, power)) in [
+        ("P1", Arcade::Blue, BMHud::P1Lives, BMHud::P1Power),
+        ("P2", Arcade::Red, BMHud::P2Lives, BMHud::P2Power),
     ]
     .into_iter()
     .enumerate()
     {
-        let y = -2.0 - i as f32 * 28.0;
+        let y = 4.0 - i as f32 * 131.0;
+        commands.spawn((
+            art.arcade(icon, 42.0),
+            Transform::from_xyz(x - 42.0, y + 21.0, 0.5),
+            ChildOf(root),
+            GameEntity,
+        ));
         hud_text_anchored(
-            commands, font, hud_root, name, Vec2::new(px(LEFT), px(y)),
-            FONT_BODY, color, Anchor::CENTER_LEFT, (),
+            commands,
+            font,
+            root,
+            name,
+            Vec2::new(x - 14.0, y + 28.0),
+            15.0,
+            storybook::MUTED,
+            Anchor::CENTER_LEFT,
+            (),
         );
         hud_text_anchored(
-            commands, font, hud_root, "x3", Vec2::new(px(RIGHT), px(y)),
-            FONT_BODY, Color::srgb(0.92, 0.92, 0.92), Anchor::CENTER_RIGHT, lives,
+            commands,
+            font,
+            root,
+            "",
+            Vec2::new(x - 14.0, y + 6.0),
+            17.0,
+            storybook::INK,
+            Anchor::CENTER_LEFT,
+            lives,
         );
         hud_text_anchored(
-            commands, font, hud_root, "弹1 火1", Vec2::new(px(RIGHT), px(y - 13.0)),
-            FONT_BODY, color, Anchor::CENTER_RIGHT, power,
+            commands,
+            font,
+            root,
+            "",
+            Vec2::new(x, y - 30.0),
+            15.5,
+            storybook::PINE,
+            Anchor::CENTER,
+            power,
         );
     }
-
-    // 底部状态条，压在迷宫下方的空白里
-    hud_text(
-        commands, font, hud_root, "炸开软砖，找到出口",
-        Vec2::new(px(-28.0), px(-80.0)), FONT_BODY,
-        Color::srgb(0.85, 0.92, 1.0), BMHud::Status,
-    );
 }

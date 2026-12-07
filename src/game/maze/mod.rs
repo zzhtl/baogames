@@ -15,9 +15,11 @@ mod resources;
 mod setup;
 mod systems;
 
+#[cfg(feature = "devtools")]
+pub(super) use components::{MazeExit, MazeFloor, MazeKey, MazeTile};
 pub(super) use resources::MazeStage;
 pub(super) use setup::setup_stage;
-pub(super) use systems::{maze_check_finish, maze_fog_sync, maze_hud_update, maze_input, maze_render_sync};
+pub(super) use systems::{maze_check_finish, maze_fog_sync, maze_marker_sync, maze_hud_update, maze_input, maze_render_sync};
 
 #[cfg(test)]
 mod tests;

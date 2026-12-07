@@ -1,7 +1,6 @@
-//! 推箱子精灵（游戏渲染 + 离线预览同源）。
+//! 供依赖 SpriteDef 的工具读取的经典像素版推箱子精灵。绘本图集位于 game::storybook。
 //!
 //! 地块按 canonical 40×40、箱子 34×34、小人 30×30 绘制，
-//! 游戏内按 `cell / canonical` 整体缩放组节点。
 //! `cargo run --bin preview -- soko box` 出预览图。
 
 use bevy::prelude::Vec2;

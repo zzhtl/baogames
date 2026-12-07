@@ -7,8 +7,8 @@ use crate::game::puzzle::PuzzleControls;
 
 use super::components::*;
 use super::constants::*;
-use super::palette;
 use super::resources::MazeStage;
+use crate::game::storybook::{StoryArt, TileArt};
 
 pub fn maze_input(
     mut controls: ResMut<PuzzleControls>,
@@ -81,13 +81,12 @@ pub fn maze_input(
 }
 
 pub fn maze_render_sync(
+    art: Res<StoryArt>,
     time: Res<Time>,
     session: Res<GameSession>,
     stage: Res<MazeStage>,
     mut player_q: Query<&mut Transform, With<MazePlayer>>,
-    mut floor_q: Query<(&MazeTile, &mut Sprite), (With<MazeFloor>, Without<MazeExit>, Without<MazeKey>)>,
-    mut exit_q: Query<&mut Sprite, (With<MazeExit>, Without<MazeFloor>, Without<MazeKey>)>,
-    mut key_q: Query<&mut Visibility, (With<MazeKey>, Without<MazePlayer>)>,
+    mut floor_q: Query<(&MazeTile, &mut Sprite), With<MazeFloor>>,
 ) {
     if session.kind != GameKind::MazeRun {
         return;
@@ -102,36 +101,55 @@ pub fn maze_render_sync(
         let walked = stage
             .index(tile.col, tile.row)
             .is_some_and(|index| stage.visited[index]);
-        let color = if walked { palette::FLOOR_TRAIL } else { palette::FLOOR };
-        if sprite.color != color {
-            sprite.color = color;
-        }
-    }
-    if let Ok(mut sprite) = exit_q.single_mut() {
-        let color = if stage.exit_open() { palette::EXIT_OPEN } else { palette::EXIT_LOCKED };
-        if sprite.color != color {
-            sprite.color = color;
-        }
-    }
-    if let Ok(mut visibility) = key_q.single_mut() {
-        let target = if stage.has_key { Visibility::Hidden } else { Visibility::Inherited };
-        if *visibility != target {
-            *visibility = target;
+        let image = if walked { &art.walked } else { &art.floor };
+        if sprite.image != *image {
+            sprite.image = image.clone();
         }
     }
 }
 
-/// 雾视野：只显示玩家周围一圈瓦片。没开雾时这套判断恒为真，等于不做事。
+pub fn maze_marker_sync(
+    time: Res<Time>,
+    session: Res<GameSession>,
+    stage: Res<MazeStage>,
+    mut exit_q: Query<(&mut Sprite, &mut Transform), With<MazeExit>>,
+    mut key_q: Query<&mut Transform, (With<MazeKey>, Without<MazeExit>)>,
+) {
+    if let Ok((mut sprite, mut transform)) = exit_q.single_mut() {
+        if !session.paused && !session.finished && stage.exit_open() {
+            transform.scale = Vec3::splat(1.0 + 0.026 * (time.elapsed_secs() * 3.0).sin());
+        }
+        let rect = Some(
+            if stage.exit_open() {
+                TileArt::OpenGate
+            } else {
+                TileArt::ClosedGate
+            }
+            .rect(),
+        );
+        if sprite.rect != rect {
+            sprite.rect = rect;
+        }
+    }
+    if let Ok(mut transform) = key_q.single_mut()
+        && !session.paused
+        && !session.finished
+    {
+        transform.rotation = Quat::from_rotation_z(0.07 * (time.elapsed_secs() * 3.1).sin());
+    }
+}
+
+/// 地块、脚印和标记随雾一起隐藏；已拿走的钥匙始终隐藏。
 pub fn maze_fog_sync(
     session: Res<GameSession>,
     stage: Res<MazeStage>,
-    mut tiles: Query<(&MazeTile, &mut Visibility), Without<MazePlayer>>,
+    mut tiles: Query<(&MazeTile, &mut Visibility, Has<MazeKey>)>,
 ) {
-    if session.kind != GameKind::MazeRun || stage.fog_radius.is_none() {
+    if session.kind != GameKind::MazeRun || (stage.fog_radius.is_none() && !stage.has_key) {
         return;
     }
-    for (tile, mut visibility) in &mut tiles {
-        let target = if stage.is_visible(tile.col, tile.row) {
+    for (tile, mut visibility, key) in &mut tiles {
+        let target = if stage.is_visible(tile.col, tile.row) && !(key && stage.has_key) {
             Visibility::Inherited
         } else {
             Visibility::Hidden
@@ -200,13 +218,13 @@ pub fn maze_hud_update(
     if let Ok(mut t) = hud.single_mut() {
         let key_state = match (stage.key.is_some(), stage.has_key) {
             (false, _) => "",
-            (true, true) => "  钥匙 ○",
-            (true, false) => "  钥匙 ×",
+            (true, true) => " · 已有钥匙",
+            (true, false) => " · 寻找钥匙",
         };
         set_text(
             &mut t,
             &format!(
-                "第{}关  时间 {:.0}{}",
+                "第 {} 关 · {:.0} 秒{}",
                 session.level,
                 stage.time_left.max(0.0),
                 key_state,
@@ -217,16 +235,23 @@ pub fn maze_hud_update(
         let high = save.high_scores[GameKind::MazeRun.index()].max(session.score);
         set_text(
             &mut t,
-            &format!("分数 {}  纪录 {}  步数 {}", session.score, high, stage.steps),
+            &format!(
+                "得分 {}   纪录 {}   步数 {}",
+                session.score, high, stage.steps
+            ),
         );
     }
     if let Ok(mut t) = msg.single_mut() {
-        let value = if stage.message_clock > 0.0 && !session.finished {
+        let value = if session.finished {
+            ""
+        } else if stage.message_clock > 0.0 {
             stage.message.as_str()
         } else if stage.fog_radius.is_some() {
-            "雾很浓，小心"
+            "沿脚印探路"
+        } else if !stage.exit_open() {
+            "找到金钥匙，再去拱门"
         } else {
-            ""
+            "走到打开的拱门"
         };
         set_text(&mut t, value);
     }

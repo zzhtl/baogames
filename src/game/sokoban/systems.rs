@@ -3,7 +3,9 @@ use bevy::prelude::*;
 use crate::common::audio::{PlaySfx, SfxKind};
 use crate::common::input::ActionState;
 use crate::common::render::set_text;
+use crate::common::settings::{InputAction, InputBindings, PlayerSlot};
 use crate::game::model::{GameKind, GameSession, SaveData};
+use crate::game::storybook::TileArt;
 
 use super::components::*;
 use super::constants::*;
@@ -90,6 +92,8 @@ pub fn sokoban_input(
             // 被推箱子的新位置 = 玩家新位置 + dir
             let (bc, br) = (stage.player.0 + dir.0, stage.player.1 + dir.1);
             if stage.tile_at(bc, br) == Tile::Goal {
+                stage.message = "星星箱归位了！".to_string();
+                stage.message_clock = 1.4;
                 sfx.write(PlaySfx(SfxKind::Match));
             } else if box_in_dead_corner(&stage, (bc, br)) {
                 stage.message = "箱子卡在死角，可用动作二撤销".to_string();
@@ -164,7 +168,7 @@ pub fn sokoban_render_sync(
     session: Res<GameSession>,
     stage: Res<SokobanStage>,
     mut player_q: Query<&mut Transform, (With<SokoPlayer>, Without<SokoBox>)>,
-    mut box_q: Query<(&SokoBox, &mut Transform), Without<SokoPlayer>>,
+    mut box_q: Query<(&mut SokoBox, &mut Transform, &mut Sprite), Without<SokoPlayer>>,
 ) {
     if session.kind != GameKind::Sokoban {
         return;
@@ -175,47 +179,29 @@ pub fn sokoban_render_sync(
         t.translation.x += (c.x - t.translation.x) * blend;
         t.translation.y += (c.y - t.translation.y) * blend;
     }
-    for (b, mut t) in &mut box_q {
+    for (mut b, mut t, mut sprite) in &mut box_q {
         if let Some(&(c, r)) = stage.boxes.get(b.index) {
             let center = stage.cell_center(c, r);
             t.translation.x += (center.x - t.translation.x) * blend;
             t.translation.y += (center.y - t.translation.y) * blend;
-        }
-    }
-}
-
-pub fn sokoban_box_visual_sync(
-    session: Res<GameSession>,
-    stage: Res<SokobanStage>,
-    box_q: Query<(&SokoBox, &Children)>,
-    mut normal_q: Query<&mut Visibility, (With<SokoBoxNormal>, Without<SokoBoxDone>)>,
-    mut done_q: Query<&mut Visibility, (With<SokoBoxDone>, Without<SokoBoxNormal>)>,
-) {
-    if session.kind != GameKind::Sokoban {
-        return;
-    }
-    // 普通 / 完成两组按是否压在目标点上互斥显示；set-if-changed 避免每帧标脏
-    let apply = |v: &mut Visibility, on: bool| {
-        let target = if on {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        };
-        if *v != target {
-            *v = target;
-        }
-    };
-    for (b, children) in &box_q {
-        let Some(&(c, r)) = stage.boxes.get(b.index) else {
-            continue;
-        };
-        let on_goal = stage.tile_at(c, r) == Tile::Goal;
-        for child in children {
-            if let Ok(mut v) = normal_q.get_mut(*child) {
-                apply(&mut v, !on_goal);
+            let on_goal = stage.tile_at(c, r) == Tile::Goal;
+            if b.on_goal != on_goal {
+                b.on_goal = on_goal;
+                sprite.rect = Some(
+                    if on_goal {
+                        TileArt::Delivered
+                    } else {
+                        TileArt::Parcel
+                    }
+                    .rect(),
+                );
+                b.settle = if on_goal { 0.24 } else { 0.0 };
             }
-            if let Ok(mut v) = done_q.get_mut(*child) {
-                apply(&mut v, on_goal);
+            if !session.paused {
+                let phase = b.settle / 0.24;
+                let bounce = (std::f32::consts::PI * phase).sin() * 0.11;
+                t.scale = Vec3::new(1.0 + bounce, 1.0 + bounce, 1.0);
+                b.settle = (b.settle - time.delta_secs()).max(0.0);
             }
         }
     }
@@ -268,6 +254,7 @@ pub fn sokoban_check_finish(
 }
 
 pub fn sokoban_hud_update(
+    bindings: Res<InputBindings>,
     session: Res<GameSession>,
     save: Res<SaveData>,
     stage: Res<SokobanStage>,
@@ -284,7 +271,7 @@ pub fn sokoban_hud_update(
         set_text(
             &mut t,
             &format!(
-                "第{}关  时间 {:.0}  箱子 {}/{}",
+                "第 {} 关 · {:.0} 秒 · 归位 {}/{}",
                 session.level,
                 stage.time_left.max(0.0),
                 done,
@@ -294,14 +281,25 @@ pub fn sokoban_hud_update(
     }
     if let Ok(mut t) = score_hud.single_mut() {
         let high = save.high_scores[GameKind::Sokoban.index()].max(session.score);
-        set_text(&mut t, &format!("分数 {}  纪录 {}  步数 {}", session.score, high, stage.moves));
+        set_text(
+            &mut t,
+            &format!(
+                "得分 {}   纪录 {}   步数 {}",
+                session.score, high, stage.moves
+            ),
+        );
     }
     // 暂停/结束由统一覆盖层显示，这里只放玩法瞬时消息
     if let Ok(mut t) = msg.single_mut() {
-        let value = if stage.message_clock > 0.0 && !session.finished {
+        let undo = bindings.0[PlayerSlot::One.index()]
+            .binding(InputAction::Secondary)
+            .keyboard
+            .label();
+        let controls = format!("把星星箱推到星星垫  ·  {undo} 撤销");
+        let value = if session.finished { "" } else if stage.message_clock > 0.0 {
             stage.message.as_str()
         } else {
-            ""
+            controls.as_str()
         };
         set_text(&mut t, value);
     }

@@ -13,3 +13,7 @@ pub const PLAYER_DARK: Color = Color::srgb(0.851, 0.639, 0.180);
 pub const KEY: Color = Color::srgb(0.996, 0.831, 0.310);
 pub const EXIT_OPEN: Color = Color::srgb(0.447, 0.878, 0.427);
 pub const EXIT_LOCKED: Color = Color::srgb(0.878, 0.353, 0.322);
+
+pub const LEAF_LIGHT: Color = Color::srgb(0.68, 0.78, 0.36);
+pub const LEAF_EDGE: Color = Color::srgb(0.15, 0.31, 0.21);
+pub const MIST: Color = Color::srgb(0.16, 0.28, 0.29);

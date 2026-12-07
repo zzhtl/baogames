@@ -3,6 +3,7 @@ use bevy::prelude::*;
 use crate::common::audio::{PlaySfx, SfxKind};
 use crate::common::render::UiFont;
 use crate::game::model::{GameKind, GameSession};
+use crate::game::storybook::StoryArt;
 
 use super::super::components::*;
 use super::super::constants::{BM_COLS, BM_ROWS};
@@ -10,6 +11,7 @@ use super::super::geometry::tile_center;
 use super::super::setup::{spawn_bm_exit, spawn_bm_flame, spawn_bm_powerup};
 
 pub fn bm_bomb_tick(
+    art: Res<StoryArt>,
     mut commands: Commands,
     time: Res<Time>,
     session: Res<GameSession>,
@@ -115,10 +117,10 @@ pub fn bm_bomb_tick(
             commands.entity(*soft_e).despawn();
             match hides {
                 HiddenItem::Powerup(kind) => {
-                    spawn_bm_powerup(&mut commands, *c, *r, *kind, &font);
+                    spawn_bm_powerup(&mut commands, &art, *c, *r, *kind, &font);
                 }
                 HiddenItem::Exit => {
-                    spawn_bm_exit(&mut commands, *c, *r);
+                    spawn_bm_exit(&mut commands, &art, *c, *r);
                 }
                 HiddenItem::Nothing => {}
             }
@@ -128,7 +130,7 @@ pub fn bm_bomb_tick(
     // 火焰
     for (c, r) in flame_cells {
         let pos = tile_center(c, r);
-        spawn_bm_flame(&mut commands, pos, Color::srgb(1.0, 0.55, 0.18));
+        spawn_bm_flame(&mut commands, &art, pos);
     }
 }
 

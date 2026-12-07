@@ -2,6 +2,7 @@ use bevy::prelude::*;
 
 use crate::common::audio::{PlaySfx, SfxKind};
 use crate::game::model::{Collider, GameKind, GameSession, SaveData};
+use crate::game::storybook::StoryArt;
 
 use super::super::components::*;
 use super::super::constants::{P1_SPAWN, P2_SPAWN};
@@ -10,6 +11,7 @@ use super::super::resources::BMStage;
 use super::super::setup::spawn_bm_player;
 
 pub fn bm_exit_and_respawn(
+    art: Res<StoryArt>,
     mut commands: Commands,
     mut session: ResMut<GameSession>,
     mut save: ResMut<SaveData>,
@@ -84,10 +86,10 @@ pub fn bm_exit_and_respawn(
         }
     }
     if !p1_alive && stage.p1_lives >= 0 && stage.p1_respawn <= 0.0 {
-        spawn_bm_player(&mut commands, 0, P1_SPAWN);
+        spawn_bm_player(&mut commands, &art, 0, P1_SPAWN);
     }
     if !p2_alive && stage.p2_lives >= 0 && stage.p2_respawn <= 0.0 {
-        spawn_bm_player(&mut commands, 1, P2_SPAWN);
+        spawn_bm_player(&mut commands, &art, 1, P2_SPAWN);
     }
 }
 
@@ -203,17 +205,18 @@ mod tests {
 pub fn bm_player_blink(
     time: Res<Time>,
     session: Res<GameSession>,
-    mut players: Query<(&BMPlayer, &mut Visibility)>,
+    mut players: Query<(&BMPlayer, &mut Sprite)>,
 ) {
     if session.kind != GameKind::BombMaze {
         return;
     }
     let t = time.elapsed_secs();
-    for (player, mut visibility) in &mut players {
-        if player.invuln > 0.0 && (t * 18.0).sin() < 0.0 {
-            *visibility = Visibility::Hidden;
+    for (player, mut sprite) in &mut players {
+        let opacity = if player.invuln > 0.0 {
+            0.78 + 0.22 * (t * 12.0).cos()
         } else {
-            *visibility = Visibility::Inherited;
-        }
+            1.0
+        };
+        sprite.color = Color::WHITE.with_alpha(opacity);
     }
 }

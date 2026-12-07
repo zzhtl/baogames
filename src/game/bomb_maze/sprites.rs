@@ -1,4 +1,4 @@
-//! 炸弹迷宫精灵的共享定义（游戏渲染 + 离线预览同源）。
+//! 供 SpriteDef 工具使用的经典像素版炸弹迷宫精灵。绘本图集位于 game::storybook。
 //!
 //! 俯视、方向不旋转。`cargo run --bin preview -- bomb player1` 出预览图。
 

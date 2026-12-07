@@ -432,7 +432,7 @@ pub fn run() {
     )
     .add_systems(
         Update,
-        (sokoban::sokoban_render_sync, sokoban::sokoban_box_visual_sync, sokoban::sokoban_hud_update)
+        (sokoban::sokoban_render_sync, sokoban::sokoban_hud_update)
             .chain()
             .run_if(in_state(AppState::Playing))
             .run_if(resource_exists::<sokoban::SokobanStage>),
@@ -512,6 +512,7 @@ pub fn run() {
         Update,
         (
             maze::maze_render_sync,
+            maze::maze_marker_sync,
             maze::maze_fog_sync,
             maze::maze_hud_update,
         )
@@ -690,7 +691,7 @@ fn setup_game(
 
     match selected.0 {
         GameKind::Tank => tank::setup_stage(&mut commands, &font, hud_root, level),
-        GameKind::BombMaze => bomb_maze::setup_stage(&mut commands, &font, hud_root, level),
+        GameKind::BombMaze => bomb_maze::setup_stage(&mut commands, &font, &art, hud_root, level),
         GameKind::SpaceShooter => space_shooter::setup_stage(&mut commands, &font, hud_root, level),
         GameKind::SuperMario => super_mario::setup_stage(&mut commands, &font, hud_root, level),
         GameKind::Contra => contra::setup_stage(
@@ -704,7 +705,7 @@ fn setup_game(
             bubble_shooter::setup_stage(&mut commands, &bubble_assets, &font, hud_root, level)
         }
         GameKind::MemoryMatch => memory_match::setup_stage(&mut commands, &font, hud_root, level),
-        GameKind::Sokoban => sokoban::setup_stage(&mut commands, &font, hud_root, level),
+        GameKind::Sokoban => sokoban::setup_stage(&mut commands, &font, &art, hud_root, level),
         // 益智八款多收一个年龄档：决定起始网格、限时与干扰强度。
         GameKind::Schulte => {
             schulte::setup_stage(&mut commands, &font, hud_root, level, save.age_tier)
@@ -719,7 +720,7 @@ fn setup_game(
             sliding::setup_stage(&mut commands, &font, hud_root, level, save.age_tier)
         }
         GameKind::MazeRun => {
-            maze::setup_stage(&mut commands, &font, hud_root, level, save.age_tier)
+            maze::setup_stage(&mut commands, &font, &art, hud_root, level, save.age_tier)
         }
         GameKind::LinkUp => {
             linkup::setup_stage(&mut commands, &font, hud_root, level, save.age_tier)

@@ -4,6 +4,7 @@ use crate::common::audio::{PlaySfx, SfxKind};
 use crate::common::input::ActionState;
 use crate::common::settings::{InputAction, PlayerSlot};
 use crate::game::model::{GameKind, GameSession};
+use crate::game::storybook::StoryArt;
 
 use super::super::components::*;
 use super::super::constants::*;
@@ -31,6 +32,7 @@ pub fn bm_sample_input(
 }
 
 pub fn bm_player_input(
+    art: Res<StoryArt>,
     mut commands: Commands,
     time: Res<Time>,
     mut controls: ResMut<BMControls>,
@@ -163,7 +165,7 @@ pub fn bm_player_input(
 
     // 实际放置炸弹
     for (owner, c, r, range, remote) in place_requests {
-        let bomb = spawn_bm_bomb(&mut commands, c, r, range, Some(owner), remote);
+        let bomb = spawn_bm_bomb(&mut commands, &art, c, r, range, Some(owner), remote);
         sfx.write(PlaySfx(SfxKind::Place));
         if let Ok((_e, _, mut p)) = players.get_mut(owner) {
             p.bombs_alive += 1;
