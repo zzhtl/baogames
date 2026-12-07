@@ -1,26 +1,22 @@
 use bevy::prelude::*;
-use bevy::sprite::Anchor;
-use bevy::text::FontHinting;
 
-use crate::common::constants::{FONT_BODY, Z_TEXT};
-use crate::common::px::{px, snap2};
-use crate::common::render::{UiFont, pixel_font};
-use crate::common::theme::{ACCENT, BORDER, SURFACE, TEXT_MUTED, TEXT_PRIMARY};
-use crate::game::hud::{hud_bar, hud_text_anchored};
-use crate::game::model::{AgeTier, GameEntity};
+use crate::common::px::snap2;
+use crate::common::render::UiFont;
+use crate::common::theme::BORDER;
+use crate::game::model::{AgeTier, GameEntity, GameKind};
 use crate::game::puzzle::PuzzleControls;
 use crate::game::puzzle::grid::{GridCursor, GridLayout};
+use crate::game::storybook::StoryArt;
 
 use super::components::*;
 use super::constants::*;
 use super::palette;
 use super::resources::{LinkupStage, build_tiles};
 
-const HUD_BORDER: Color = Color::srgb(0.36, 0.76, 0.96);
-
 pub fn setup_stage(
     commands: &mut Commands,
     font: &UiFont,
+    art: &StoryArt,
     hud_root: Entity,
     level: u8,
     age: AgeTier,
@@ -30,17 +26,31 @@ pub fn setup_stage(
     let (cols, rows) = grid_for(level, age);
     let tiles = build_tiles(cols, rows, patterns_for(level, age), &mut rand::thread_rng());
     let layout = GridLayout::fit(cols, rows);
+    art.grid_tray(commands, &layout, Color::srgb(0.34, 0.52, 0.47));
     let gap = (layout.cell_size * TILE_GAP_RATIO).max(BORDER);
     let tile = layout.cell_size - gap;
 
     for row in 0..rows {
         for col in 0..cols {
             let index = (row * cols + col) as usize;
-            spawn_tile(commands, font, snap2(layout.cell_center(col, row)), tile, index, tiles[index]);
+            spawn_tile(
+                commands,
+                art,
+                snap2(layout.cell_center(col, row)),
+                tile,
+                index,
+                tiles[index],
+            );
         }
     }
     spawn_cursor(commands, snap2(layout.cell_center(0, 0)), tile);
-    spawn_hud(commands, font, hud_root);
+    art.map_hud(
+        commands,
+        font,
+        hud_root,
+        GameKind::LinkUp,
+        (LinkupHud, LinkupScoreHud, LinkupMessage),
+    );
 
     let pairs_left = tiles.iter().filter(|tile| tile.is_some()).count() / 2;
     commands.insert_resource(LinkupStage {
@@ -65,49 +75,34 @@ pub fn setup_stage(
 
 fn spawn_tile(
     commands: &mut Commands,
-    font: &UiFont,
+    art: &StoryArt,
     center: Vec2,
     tile: f32,
     index: usize,
     pattern: Option<u8>,
 ) {
     commands.spawn((
-        Sprite::from_color(palette::TILE_EDGE, Vec2::splat(tile)),
+        art.rounded(Vec2::splat(tile), palette::TILE_EDGE),
         Transform::from_translation(center.extend(0.0)),
         LinkTile { index },
         LinkTileEdge,
         GameEntity,
     ));
     commands.spawn((
-        Sprite::from_color(palette::TILE_FACE, Vec2::splat(tile - BORDER * 2.0)),
+        art.rounded(Vec2::splat(tile - 4.0), palette::TILE_FACE),
         Transform::from_translation(center.extend(0.1)),
         LinkTile { index },
         LinkTileFace,
         GameEntity,
     ));
     commands.spawn((
-        Text2d::new(pattern_char(pattern)),
-        pixel_font(font, FONT_BODY),
-        FontHinting::Enabled,
-        Anchor::CENTER,
-        TextColor(pattern_color(pattern)),
-        Transform::from_translation(center.extend(Z_TEXT)),
+        art.collection
+            .token(pattern.unwrap_or(0) as usize, tile * 0.76),
+        Transform::from_translation(center.extend(0.5)),
         LinkTile { index },
-        LinkTileText,
+        LinkTileIcon,
         GameEntity,
     ));
-}
-
-pub fn pattern_char(pattern: Option<u8>) -> String {
-    pattern
-        .map(|id| palette::PATTERN_CHARS[id as usize % palette::PATTERN_CHARS.len()].to_string())
-        .unwrap_or_default()
-}
-
-pub fn pattern_color(pattern: Option<u8>) -> Color {
-    pattern
-        .map(|id| palette::PATTERN_COLORS[id as usize % palette::PATTERN_COLORS.len()])
-        .unwrap_or(Color::NONE)
 }
 
 fn spawn_cursor(commands: &mut Commands, center: Vec2, tile: f32) {
@@ -134,26 +129,4 @@ fn spawn_cursor(commands: &mut Commands, center: Vec2, tile: f32) {
             ChildOf(parent),
         ));
     }
-}
-
-fn spawn_hud(commands: &mut Commands, font: &UiFont, hud_root: Entity) {
-    hud_bar(commands, hud_root, 82.0, SURFACE, HUD_BORDER);
-    hud_text_anchored(
-        commands, font, hud_root, "连连看",
-        Vec2::new(px(-113.0), px(82.0)), FONT_BODY, TEXT_PRIMARY, Anchor::CENTER_LEFT, (),
-    );
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(113.0), px(82.0)),
-        FONT_BODY, ACCENT, Anchor::CENTER_RIGHT, LinkupHud,
-    );
-
-    hud_bar(commands, hud_root, -82.0, SURFACE, HUD_BORDER);
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(-113.0), px(-82.0)),
-        FONT_BODY, TEXT_MUTED, Anchor::CENTER_LEFT, LinkupScoreHud,
-    );
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(113.0), px(-82.0)),
-        FONT_BODY, ACCENT, Anchor::CENTER_RIGHT, LinkupMessage,
-    );
 }

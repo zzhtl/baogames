@@ -13,7 +13,7 @@ pub struct LinkTileEdge;
 pub struct LinkTileFace;
 
 #[derive(Component)]
-pub struct LinkTileText;
+pub struct LinkTileIcon;
 
 #[derive(Component)]
 pub struct LinkCursor;

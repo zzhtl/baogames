@@ -86,7 +86,6 @@ pub fn run() {
     .init_resource::<menu::MenuArt>()
     .init_resource::<menu::MenuPointer>()
     .init_resource::<board::BoardArt>()
-    .init_resource::<training::TrainingArt>()
     .init_resource::<bubble_shooter::BubbleAssets>()
     .init_resource::<super_mario::MarioControls>()
     .init_state::<AppState>()
@@ -726,28 +725,28 @@ fn setup_game(
         GameKind::Sokoban => sokoban::setup_stage(&mut commands, &font, &art, hud_root, level),
         // 益智八款多收一个年龄档：决定起始网格、限时与干扰强度。
         GameKind::Schulte => {
-            schulte::setup_stage(&mut commands, &font, hud_root, level, save.age_tier)
+            schulte::setup_stage(&mut commands, &font, &art, hud_root, level, save.age_tier)
         }
         GameKind::Stroop => {
-            stroop::setup_stage(&mut commands, &font, hud_root, level, save.age_tier)
+            stroop::setup_stage(&mut commands, &font, &art, hud_root, level, save.age_tier)
         }
         GameKind::Sudoku => {
-            sudoku::setup_stage(&mut commands, &font, hud_root, level, save.age_tier)
+            sudoku::setup_stage(&mut commands, &font, &art, hud_root, level, save.age_tier)
         }
         GameKind::Sliding => {
-            sliding::setup_stage(&mut commands, &font, hud_root, level, save.age_tier)
+            sliding::setup_stage(&mut commands, &font, &art, hud_root, level, save.age_tier)
         }
         GameKind::MazeRun => {
             maze::setup_stage(&mut commands, &font, &art, hud_root, level, save.age_tier)
         }
         GameKind::LinkUp => {
-            linkup::setup_stage(&mut commands, &font, hud_root, level, save.age_tier)
+            linkup::setup_stage(&mut commands, &font, &art, hud_root, level, save.age_tier)
         }
         GameKind::Simon => {
-            simon::setup_stage(&mut commands, &font, hud_root, level, save.age_tier)
+            simon::setup_stage(&mut commands, &font, &art, hud_root, level, save.age_tier)
         }
         GameKind::SpotDiff => {
-            spotdiff::setup_stage(&mut commands, &font, hud_root, level, save.age_tier)
+            spotdiff::setup_stage(&mut commands, &font, &art, hud_root, level, save.age_tier)
         }
         kind if kind.category() == GameCategory::Board => {
             board::setup(&mut commands, kind, &save, menu.go_size)

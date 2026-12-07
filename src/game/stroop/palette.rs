@@ -19,5 +19,5 @@ pub const INK: [Color; 6] = [
 pub const NAMES: [&str; 6] = ["红", "黄", "蓝", "绿", "紫", "橙"];
 
 pub const SWATCH_BORDER: Color = Color::srgb(0.165, 0.196, 0.259);
-pub const SWATCH_SELECTED: Color = Color::srgb(0.361, 0.937, 0.702);
-pub const PROMPT_PLAIN: Color = Color::srgb(0.878, 0.918, 0.961);
+pub const SWATCH_SELECTED: Color = Color::srgb(0.08, 0.37, 0.36);
+pub const PROMPT_PLAIN: Color = Color::srgb(0.99, 0.97, 0.89);

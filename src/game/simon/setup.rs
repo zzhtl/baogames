@@ -1,20 +1,16 @@
 use bevy::prelude::*;
-use bevy::sprite::Anchor;
 
-use crate::common::constants::FONT_BODY;
 use crate::common::px::{px, snap2};
-use crate::common::render::{UiFont, rect};
-use crate::common::theme::{ACCENT, BORDER, SURFACE, TEXT_MUTED, TEXT_PRIMARY};
-use crate::game::hud::{hud_bar, hud_text_anchored};
-use crate::game::model::{AgeTier, GameEntity};
+use crate::common::render::UiFont;
+use crate::game::model::{AgeTier, GameEntity, GameKind};
 use crate::game::puzzle::PuzzleControls;
+use crate::game::storybook::{self, StoryArt, collection::ActivityTool};
 
 use super::components::*;
 use super::constants::*;
 use super::palette;
 use super::resources::{SimonPhase, SimonStage, build_sequence};
 
-const HUD_BORDER: Color = Color::srgb(0.98, 0.42, 0.66);
 /// 音板顺序固定为 上 / 下 / 左 / 右，和方向键一一对应。
 pub const PAD_OFFSETS: [(f32, f32); 4] = [
     (0.0, PAD_OFFSET),
@@ -26,6 +22,7 @@ pub const PAD_OFFSETS: [(f32, f32); 4] = [
 pub fn setup_stage(
     commands: &mut Commands,
     font: &UiFont,
+    art: &StoryArt,
     hud_root: Entity,
     level: u8,
     age: AgeTier,
@@ -34,29 +31,63 @@ pub fn setup_stage(
 
     let sequence = build_sequence(start_len_for(level, age), PAD_OFFSETS.len(), &mut rand::thread_rng());
 
+    art.plaque(
+        commands,
+        Vec2::ZERO,
+        Vec2::splat(373.0),
+        Color::srgb(0.30, 0.48, 0.43),
+        storybook::EDGE,
+        -1.4,
+    );
     for (pad, (dx, dy)) in PAD_OFFSETS.iter().copied().enumerate() {
         let center = snap2(Vec2::new(px(dx), px(dy)));
-        rect(commands, center, Vec2::splat(px(PAD_SIZE)), palette::PAD_EDGE, GameEntity);
+        art.plaque(
+            commands,
+            center,
+            Vec2::splat(px(PAD_SIZE) + 3.0),
+            palette::PAD_EDGE,
+            storybook::EDGE,
+            -0.4,
+        );
         commands.spawn((
-            Sprite::from_color(
-                palette::PAD_DIM[pad],
-                Vec2::splat(px(PAD_SIZE) - BORDER * 2.0),
-            ),
+            art.rounded(Vec2::splat(px(PAD_SIZE) - 4.0), palette::PAD_DIM[pad]),
             Transform::from_translation(center.extend(0.1)),
             SimonPad { pad },
             GameEntity,
         ));
+        crate::common::render::text(
+            commands,
+            font,
+            ["↑", "↓", "←", "→"][pad],
+            center,
+            36.0,
+            storybook::CREAM,
+            GameEntity,
+        );
     }
-    // 中央方块只做呼吸提示：亮 = 该你按了，暗 = 看着就好。
-    rect(commands, Vec2::ZERO, Vec2::splat(px(CORE_SIZE)), palette::CORE_EDGE, GameEntity);
+    // 中心提示随播放和输入切换，孩子可以看眼睛或手指判断轮次。
+    art.plaque(
+        commands,
+        Vec2::ZERO,
+        Vec2::splat(px(CORE_SIZE) + 3.0),
+        palette::CORE,
+        palette::CORE_EDGE,
+        -0.3,
+    );
     commands.spawn((
-        Sprite::from_color(palette::CORE, Vec2::splat(px(CORE_SIZE)) - Vec2::splat(BORDER * 2.0)),
+        art.collection
+            .tool(ActivityTool::Watch, Vec2::splat(px(CORE_SIZE) - 5.0)),
         Transform::from_xyz(0.0, 0.0, 0.1),
         SimonCore,
         GameEntity,
     ));
-
-    spawn_hud(commands, font, hud_root);
+    art.map_hud(
+        commands,
+        font,
+        hud_root,
+        GameKind::Simon,
+        (SimonHud, SimonScoreHud, SimonMessage),
+    );
 
     commands.insert_resource(SimonStage {
         sequence,
@@ -75,26 +106,4 @@ pub fn setup_stage(
         failed: false,
         message: "看好顺序".to_string(),
     });
-}
-
-fn spawn_hud(commands: &mut Commands, font: &UiFont, hud_root: Entity) {
-    hud_bar(commands, hud_root, 82.0, SURFACE, HUD_BORDER);
-    hud_text_anchored(
-        commands, font, hud_root, "记忆序列",
-        Vec2::new(px(-113.0), px(82.0)), FONT_BODY, TEXT_PRIMARY, Anchor::CENTER_LEFT, (),
-    );
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(113.0), px(82.0)),
-        FONT_BODY, ACCENT, Anchor::CENTER_RIGHT, SimonHud,
-    );
-
-    hud_bar(commands, hud_root, -82.0, SURFACE, HUD_BORDER);
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(-113.0), px(-82.0)),
-        FONT_BODY, TEXT_MUTED, Anchor::CENTER_LEFT, SimonScoreHud,
-    );
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(113.0), px(-82.0)),
-        FONT_BODY, ACCENT, Anchor::CENTER_RIGHT, SimonMessage,
-    );
 }

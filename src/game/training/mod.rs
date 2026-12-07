@@ -11,7 +11,7 @@ use crate::common::settings::{InputAction, InputBindings, PlayerSlot};
 use crate::game::model::{AgeTier, AppState, GameKind, GameSession, SaveData};
 use bevy::prelude::*;
 use logic::{Action, Challenge, Outcome};
-pub(super) use view::{TrainingArt, render};
+pub(super) use view::render;
 
 #[derive(Resource)]
 pub(super) struct TrainingStage {

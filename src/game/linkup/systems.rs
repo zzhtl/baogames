@@ -12,7 +12,6 @@ use super::constants::*;
 use super::link::{apply_gravity, find_path, has_any_move, reshuffle};
 use super::palette;
 use super::resources::LinkupStage;
-use super::setup::{pattern_char, pattern_color};
 
 pub fn linkup_input(
     mut commands: Commands,
@@ -160,45 +159,46 @@ fn spawn_path(commands: &mut Commands, stage: &LinkupStage, path: &[(i32, i32)])
 pub fn linkup_render_sync(
     session: Res<GameSession>,
     stage: Res<LinkupStage>,
-    mut edge_q: Query<(&LinkTile, &mut Sprite), (With<LinkTileEdge>, Without<LinkTileFace>)>,
-    mut face_q: Query<(&LinkTile, &mut Visibility), (With<LinkTileFace>, Without<LinkTileEdge>)>,
-    mut edge_vis_q: Query<(&LinkTile, &mut Visibility), (With<LinkTileEdge>, Without<LinkTileFace>)>,
-    mut text_q: Query<(&LinkTile, &mut Text2d, &mut TextColor), With<LinkTileText>>,
+    mut tiles: Query<(
+        &LinkTile,
+        &mut Sprite,
+        &mut Visibility,
+        Has<LinkTileEdge>,
+        Has<LinkTileIcon>,
+    )>,
 ) {
     if session.kind != GameKind::LinkUp {
         return;
     }
-    let selected_index = stage
-        .selected
-        .and_then(|(col, row)| stage.index(col, row));
-    for (tile, mut sprite) in &mut edge_q {
-        let color = if Some(tile.index) == selected_index {
-            palette::TILE_SELECTED
-        } else {
-            palette::TILE_EDGE
-        };
-        if sprite.color != color {
-            sprite.color = color;
-        }
-    }
-    let apply = |visibility: &mut Visibility, on: bool| {
-        let target = if on { Visibility::Inherited } else { Visibility::Hidden };
-        if *visibility != target {
-            *visibility = target;
-        }
-    };
-    for (tile, mut visibility) in &mut face_q {
-        apply(&mut visibility, stage.tiles[tile.index].is_some());
-    }
-    for (tile, mut visibility) in &mut edge_vis_q {
-        apply(&mut visibility, stage.tiles[tile.index].is_some());
-    }
-    for (tile, mut label, mut color) in &mut text_q {
+    let selected = stage.selected.and_then(|(x, y)| stage.index(x, y));
+    for (tile, mut sprite, mut visibility, edge, icon) in &mut tiles {
         let pattern = stage.tiles[tile.index];
-        set_text(&mut label, &pattern_char(pattern));
-        let next = pattern_color(pattern);
-        if color.0 != next {
-            color.0 = next;
+        let visible = if pattern.is_some() {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        if *visibility != visible {
+            *visibility = visible;
+        }
+        if edge {
+            let color = if Some(tile.index) == selected {
+                palette::TILE_SELECTED
+            } else {
+                palette::TILE_EDGE
+            };
+            if sprite.color != color {
+                sprite.color = color;
+            }
+        } else if icon && let Some(id) = pattern {
+            let rect = Some(crate::game::storybook::collection::frame(
+                id as usize,
+                6,
+                120,
+            ));
+            if sprite.rect != rect {
+                sprite.rect = rect;
+            }
         }
     }
 }

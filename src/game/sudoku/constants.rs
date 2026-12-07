@@ -28,7 +28,7 @@ pub fn max_holes(size: usize) -> usize {
 /// 棋盘可用区域：数独格子里要塞 12 像素的数字，比默认棋盘区多要一点高度。
 /// 432 世界单位 = 144 画布像素，上下各到 ±72，正好卡在 HUD 通栏内沿（±74.5）里面。
 pub const BOARD_W: f32 = 660.0;
-pub const BOARD_H: f32 = 432.0;
+pub const BOARD_H: f32 = 384.0;
 pub const BOARD_CENTER_Y: f32 = 0.0;
 
 pub const CURSOR_BLEND: f32 = 24.0;

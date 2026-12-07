@@ -6,19 +6,17 @@
 use bevy::prelude::Color;
 
 pub const PAD_DIM: [Color; 4] = [
-    Color::srgb(0.106, 0.400, 0.208),
-    Color::srgb(0.435, 0.118, 0.137),
-    Color::srgb(0.451, 0.361, 0.071),
-    Color::srgb(0.106, 0.239, 0.478),
+    Color::srgb(0.12, 0.46, 0.30),
+    Color::srgb(0.65, 0.23, 0.23),
+    Color::srgb(0.62, 0.41, 0.11),
+    Color::srgb(0.16, 0.38, 0.62),
 ];
-
 pub const PAD_LIT: [Color; 4] = [
-    Color::srgb(0.443, 0.949, 0.549),
-    Color::srgb(1.0, 0.475, 0.478),
-    Color::srgb(1.0, 0.898, 0.318),
-    Color::srgb(0.475, 0.741, 1.0),
+    Color::srgb(0.49, 1.0, 0.62),
+    Color::srgb(1.0, 0.58, 0.56),
+    Color::srgb(1.0, 0.91, 0.38),
+    Color::srgb(0.52, 0.81, 1.0),
 ];
-
-pub const PAD_EDGE: Color = Color::srgb(0.063, 0.078, 0.110);
-pub const CORE: Color = Color::srgb(0.086, 0.106, 0.149);
-pub const CORE_EDGE: Color = Color::srgb(0.204, 0.239, 0.298);
+pub const PAD_EDGE: Color = Color::srgb(0.20, 0.25, 0.21);
+pub const CORE: Color = Color::srgb(0.21, 0.34, 0.31);
+pub const CORE_EDGE: Color = Color::srgb(0.49, 0.41, 0.28);

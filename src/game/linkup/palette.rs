@@ -2,13 +2,13 @@
 
 use bevy::prelude::Color;
 
-pub const TILE_EDGE: Color = Color::srgb(0.157, 0.204, 0.278);
-pub const TILE_FACE: Color = Color::srgb(0.937, 0.945, 0.910);
-pub const TILE_SELECTED: Color = Color::srgb(0.361, 0.937, 0.702);
-pub const CURSOR: Color = Color::srgb(1.0, 0.878, 0.322);
-pub const PATH: Color = Color::srgb(0.361, 0.937, 0.702);
+pub const TILE_EDGE: Color = Color::srgb(0.57, 0.46, 0.29);
+pub const TILE_FACE: Color = Color::srgb(0.99, 0.95, 0.84);
+pub const TILE_SELECTED: Color = Color::srgb(0.02, 0.44, 0.4);
+pub const CURSOR: Color = Color::srgb(0.76, 0.32, 0.12);
+pub const PATH: Color = Color::srgb(0.98, 0.75, 0.21);
 
-/// 12 种图案的字符与配色。字符取自常用汉字，12px 点阵下笔画不粘连。
+/// 旧版像素牌的十二个字符和配色。绘本牌使用 tokens 图集。
 pub const PATTERN_CHARS: [&str; 12] = [
     "猫", "狗", "兔", "熊", "猪", "羊", "鸭", "蛙", "虾", "蟹", "龟", "蝶",
 ];

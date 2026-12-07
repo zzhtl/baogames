@@ -1,14 +1,12 @@
 use bevy::prelude::*;
-use bevy::sprite::Anchor;
 
-use crate::common::constants::FONT_BODY;
-use crate::common::px::{px, snap2};
-use crate::common::render::{UiFont, rect};
-use crate::common::theme::{ACCENT, BORDER, SURFACE, TEXT_MUTED, TEXT_PRIMARY};
-use crate::game::hud::{hud_bar, hud_text_anchored};
-use crate::game::model::{AgeTier, GameEntity};
+use crate::common::px::snap2;
+use crate::common::render::UiFont;
+use crate::common::theme::BORDER;
+use crate::game::model::{AgeTier, GameEntity, GameKind};
 use crate::game::puzzle::PuzzleControls;
 use crate::game::puzzle::grid::{GridCursor, GridLayout};
+use crate::game::storybook::StoryArt;
 
 use super::components::*;
 use super::constants::*;
@@ -16,11 +14,10 @@ use super::palette;
 use super::resources::SpotDiffStage;
 use super::scene::{Motif, apply_differences, build_scene, diff_indices};
 
-const HUD_BORDER: Color = Color::srgb(0.99, 0.56, 0.38);
-
 pub fn setup_stage(
     commands: &mut Commands,
     font: &UiFont,
+    art: &StoryArt,
     hud_root: Entity,
     level: u8,
     age: AgeTier,
@@ -45,19 +42,25 @@ pub fn setup_stage(
 
     let layouts = panel_layouts(cols, rows);
     for (side, layout) in layouts.iter().enumerate() {
-        spawn_panel_frame(commands, layout);
+        art.grid_tray(commands, layout, palette::PANEL_BACK);
         let scene = if side == 0 { &left } else { &right };
         for row in 0..rows {
             for col in 0..cols {
                 let index = (row * cols + col) as usize;
                 let center = snap2(layout.cell_center(col, row));
-                spawn_motif(commands, center, layout.cell_size, scene[index]);
+                spawn_motif(commands, art, center, layout.cell_size, scene[index]);
                 spawn_found_mark(commands, center, layout.cell_size, index);
             }
         }
         spawn_cursor(commands, snap2(layout.cell_center(0, 0)), layout.cell_size, side);
     }
-    spawn_hud(commands, font, hud_root);
+    art.map_hud(
+        commands,
+        font,
+        hud_root,
+        GameKind::SpotDiff,
+        (SpotDiffHud, SpotDiffScoreHud, SpotDiffMessage),
+    );
 
     commands.insert_resource(SpotDiffStage {
         layouts,
@@ -84,35 +87,21 @@ pub fn panel_layouts(cols: i32, rows: i32) -> [GridLayout; 2] {
     ]
 }
 
-fn spawn_panel_frame(commands: &mut Commands, layout: &GridLayout) {
-    let size = layout.total_size() + Vec2::splat(BORDER * 4.0);
-    let center = Vec2::new(
-        layout.origin.x + (layout.cols - 1) as f32 * layout.cell_size * 0.5,
-        layout.origin.y - (layout.rows - 1) as f32 * layout.cell_size * 0.5,
-    );
-    rect(commands, snap2(center), size, palette::PANEL_EDGE, GameEntity);
-    rect(
-        commands,
-        snap2(center),
-        size - Vec2::splat(BORDER * 2.0),
-        palette::PANEL_BACK,
+fn spawn_motif(commands: &mut Commands, art: &StoryArt, center: Vec2, cell: f32, motif: Motif) {
+    commands.spawn((
+        art.rounded(Vec2::splat(cell - 3.0), Color::srgb(0.98, 0.94, 0.82)),
+        Transform::from_translation(center.extend(0.0)),
         GameEntity,
-    );
-}
-
-/// 图元在开局就画定，整局不再变 —— 两张图本身是静态的。
-fn spawn_motif(commands: &mut Commands, center: Vec2, cell: f32, motif: Motif) {
-    let color = motif_color(motif);
-    let shape = palette::MOTIF_SHAPES[motif.shape as usize % palette::MOTIF_SHAPES.len()];
-    for (dx, dy, w, h) in shape.iter().copied() {
-        commands.spawn((
-            Sprite::from_color(color, Vec2::new(w * cell, h * cell)),
-            Transform::from_translation(
-                snap2(center + Vec2::new(dx * cell, dy * cell)).extend(0.2),
-            ),
-            GameEntity,
-        ));
-    }
+    ));
+    commands.spawn((
+        art.collection.form(
+            motif.shape as usize,
+            Vec2::splat(cell * 0.81),
+            motif_color(motif),
+        ),
+        Transform::from_translation(center.extend(0.25)),
+        GameEntity,
+    ));
 }
 
 pub fn motif_color(motif: Motif) -> Color {
@@ -163,26 +152,4 @@ fn frame_bars(commands: &mut Commands, parent: Entity, size: f32, thickness: f32
             ChildOf(parent),
         ));
     }
-}
-
-fn spawn_hud(commands: &mut Commands, font: &UiFont, hud_root: Entity) {
-    hud_bar(commands, hud_root, 82.0, SURFACE, HUD_BORDER);
-    hud_text_anchored(
-        commands, font, hud_root, "找不同",
-        Vec2::new(px(-113.0), px(82.0)), FONT_BODY, TEXT_PRIMARY, Anchor::CENTER_LEFT, (),
-    );
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(113.0), px(82.0)),
-        FONT_BODY, ACCENT, Anchor::CENTER_RIGHT, SpotDiffHud,
-    );
-
-    hud_bar(commands, hud_root, -82.0, SURFACE, HUD_BORDER);
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(-113.0), px(-82.0)),
-        FONT_BODY, TEXT_MUTED, Anchor::CENTER_LEFT, SpotDiffScoreHud,
-    );
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(113.0), px(-82.0)),
-        FONT_BODY, ACCENT, Anchor::CENTER_RIGHT, SpotDiffMessage,
-    );
 }

@@ -72,7 +72,7 @@ pub fn sliding_render_sync(
     time: Res<Time>,
     session: Res<GameSession>,
     stage: Res<SlidingStage>,
-    mut tile_q: Query<(&SlideTile, &mut Transform), Without<SlideTileEdge>>,
+    mut tile_q: Query<(&SlideTile, &mut Transform), Without<ChildOf>>,
     mut edge_q: Query<(&SlideTile, &mut Sprite), (With<SlideTileEdge>, Without<SlideTileFace>)>,
     mut face_q: Query<(&SlideTile, &mut Sprite), (With<SlideTileFace>, Without<SlideTileEdge>)>,
 ) {

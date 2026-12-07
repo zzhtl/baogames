@@ -17,11 +17,11 @@ pub const MOTIF_COLORS: [Color; 6] = [
 /// 0.62 是试出来的下限：再接近就和 CRT 扫描线开启后的暗纹混在一起了。
 pub const SHADE_SCALE: [f32; 2] = [1.0, 0.62];
 
-pub const PANEL_BACK: Color = Color::srgb(0.071, 0.086, 0.122);
+pub const PANEL_BACK: Color = Color::srgb(0.77, 0.7, 0.52);
 pub const PANEL_EDGE: Color = Color::srgb(0.180, 0.220, 0.290);
-pub const CURSOR: Color = Color::srgb(0.361, 0.937, 0.702);
-pub const FOUND: Color = Color::srgb(1.0, 0.878, 0.322);
-pub const WRONG: Color = Color::srgb(0.878, 0.353, 0.322);
+pub const CURSOR: Color = Color::srgb(0.06, 0.4, 0.48);
+pub const FOUND: Color = Color::srgb(0.08, 0.53, 0.28);
+pub const WRONG: Color = Color::srgb(0.75, 0.21, 0.11);
 
 /// 六种图元形状，写成归一化的 (dx, dy, w, h)，spawn 时乘上格宽。
 pub const MOTIF_SHAPES: [&[(f32, f32, f32, f32)]; 6] = [

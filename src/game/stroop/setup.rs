@@ -1,24 +1,22 @@
 use bevy::prelude::*;
-use bevy::sprite::Anchor;
 
-use crate::common::constants::{FONT_BODY, FONT_TITLE};
+use crate::common::constants::FONT_TITLE;
 use crate::common::px::px;
-use crate::common::render::{UiFont, rect, text};
-use crate::common::theme::{ACCENT, BORDER, SURFACE, SURFACE_SEL, TEXT_MUTED, TEXT_PRIMARY};
-use crate::game::hud::{hud_bar, hud_text_anchored};
-use crate::game::model::{AgeTier, GameEntity};
+use crate::common::render::{UiFont, text};
+use crate::common::theme::BORDER;
+use crate::game::model::{AgeTier, GameEntity, GameKind};
 use crate::game::puzzle::PuzzleControls;
+use crate::game::storybook::{self, StoryArt};
 
 use super::components::*;
 use super::constants::*;
 use super::palette;
 use super::resources::{StroopStage, make_question};
 
-const HUD_BORDER: Color = Color::srgb(0.90, 0.48, 0.82);
-
 pub fn setup_stage(
     commands: &mut Commands,
     font: &UiFont,
+    art: &StoryArt,
     hud_root: Entity,
     level: u8,
     age: AgeTier,
@@ -31,13 +29,21 @@ pub fn setup_stage(
 
     // 题面底板：纯色汉字直接压在背景网格上会被网格线切断笔画。
     let board = Vec2::new(px(96.0), px(52.0));
-    rect(commands, Vec2::new(0.0, px(WORD_Y)), board, SURFACE_SEL, GameEntity);
-    rect(
+    art.plaque(
         commands,
         Vec2::new(0.0, px(WORD_Y)),
-        board - Vec2::splat(BORDER * 2.0),
-        SURFACE,
-        GameEntity,
+        board,
+        Color::srgb(0.10, 0.19, 0.23),
+        storybook::EDGE,
+        -0.4,
+    );
+    art.plaque(
+        commands,
+        Vec2::new(0.0, px(PROMPT_Y)),
+        Vec2::new(218.0, 52.0),
+        Color::srgb(0.12, 0.22, 0.25),
+        storybook::EDGE,
+        -0.4,
     );
 
     text(
@@ -46,26 +52,45 @@ pub fn setup_stage(
     )
     .insert(StroopWord);
     text(
-        commands, font, question.rule.prompt(),
-        Vec2::new(0.0, px(PROMPT_Y)), FONT_BODY, palette::PROMPT_PLAIN, GameEntity,
+        commands,
+        font,
+        question.rule.prompt(),
+        Vec2::new(0.0, px(PROMPT_Y)),
+        26.0,
+        palette::PROMPT_PLAIN,
+        GameEntity,
     )
     .insert(StroopPrompt);
 
     for slot in 0..colors {
         let center = swatch_center(slot, colors);
-        rect(
-            commands, center,
-            Vec2::new(px(SWATCH_W), px(SWATCH_H)),
-            palette::SWATCH_BORDER, GameEntity,
+        let size = Vec2::new(px(SWATCH_W), px(SWATCH_H));
+        art.plaque(
+            commands,
+            center,
+            size,
+            storybook::CREAM,
+            storybook::EDGE,
+            -0.2,
         );
-        rect(
-            commands, center,
-            Vec2::new(px(SWATCH_W), px(SWATCH_H)) - Vec2::splat(BORDER * 2.0),
-            palette::INK[slot], GameEntity,
-        );
+        commands.spawn((
+            art.collection.form(
+                6,
+                Vec2::new(size.x - 14.0, size.y - 8.0),
+                palette::INK[slot],
+            ),
+            Transform::from_translation(center.extend(0.3)),
+            GameEntity,
+        ));
     }
     spawn_cursor(commands, swatch_center(0, colors));
-    spawn_hud(commands, font, hud_root);
+    art.map_hud(
+        commands,
+        font,
+        hud_root,
+        GameKind::Stroop,
+        (StroopHud, StroopScoreHud, StroopMessage),
+    );
 
     let total_time = level_time_for(level, age);
     let question_time = question_time_for(level, age);
@@ -122,26 +147,4 @@ fn spawn_cursor(commands: &mut Commands, center: Vec2) {
             ChildOf(parent),
         ));
     }
-}
-
-fn spawn_hud(commands: &mut Commands, font: &UiFont, hud_root: Entity) {
-    hud_bar(commands, hud_root, 82.0, SURFACE, HUD_BORDER);
-    hud_text_anchored(
-        commands, font, hud_root, "色字大挑战",
-        Vec2::new(px(-113.0), px(82.0)), FONT_BODY, TEXT_PRIMARY, Anchor::CENTER_LEFT, (),
-    );
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(113.0), px(82.0)),
-        FONT_BODY, ACCENT, Anchor::CENTER_RIGHT, StroopHud,
-    );
-
-    hud_bar(commands, hud_root, -82.0, SURFACE, HUD_BORDER);
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(-113.0), px(-82.0)),
-        FONT_BODY, TEXT_MUTED, Anchor::CENTER_LEFT, StroopScoreHud,
-    );
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(113.0), px(-82.0)),
-        FONT_BODY, ACCENT, Anchor::CENTER_RIGHT, StroopMessage,
-    );
 }

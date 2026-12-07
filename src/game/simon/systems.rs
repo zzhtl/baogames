@@ -4,6 +4,7 @@ use crate::common::audio::{PlaySfx, SfxKind};
 use crate::common::render::set_text;
 use crate::game::model::{GameKind, GameSession, SaveData};
 use crate::game::puzzle::PuzzleControls;
+use crate::game::storybook::collection::ActivityTool;
 
 use super::components::*;
 use super::constants::*;
@@ -166,13 +167,13 @@ pub fn simon_render_sync(
         }
     }
     if let Ok(mut sprite) = core_q.single_mut() {
-        let color = if stage.phase == SimonPhase::Input {
-            palette::PAD_LIT[3]
+        let cue = if stage.phase == SimonPhase::Input {
+            ActivityTool::Press
         } else {
-            palette::CORE
+            ActivityTool::Watch
         };
-        if sprite.color != color {
-            sprite.color = color;
+        if sprite.rect != Some(cue.rect()) {
+            sprite.rect = Some(cue.rect());
         }
     }
 }

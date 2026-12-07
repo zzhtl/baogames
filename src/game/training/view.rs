@@ -5,43 +5,24 @@ use super::{
 use crate::common::render::{UiFont, pixel_font};
 use crate::common::settings::InputAction;
 use crate::game::model::{GameEntity, GameKind, GameSession, SaveData};
+use crate::game::storybook::{self, StoryArt, TileArt, collection::ActivityTool};
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::text::{FontHinting, TextBounds};
 
-const BG: Color = Color::srgb(0.035, 0.055, 0.08);
-const CARD: Color = Color::srgb(0.075, 0.11, 0.15);
-const EDGE: Color = Color::srgb(0.26, 0.34, 0.42);
-const INK: Color = Color::srgb(0.95, 0.97, 0.98);
-const MUTED: Color = Color::srgb(0.71, 0.79, 0.83);
-const MINT: Color = Color::srgb(0.48, 0.92, 0.76);
-const GOLD: Color = Color::srgb(1.0, 0.81, 0.35);
+const BG: Color = storybook::CREAM;
+const CARD: Color = Color::srgb(1.0, 0.975, 0.87);
+const EDGE: Color = Color::srgb(0.64, 0.52, 0.33);
+const INK: Color = storybook::INK;
+const MUTED: Color = storybook::MUTED;
+const MINT: Color = storybook::PINE;
+const GOLD: Color = Color::srgb(0.62, 0.31, 0.07);
 const COLORS: [Color; 4] = [
-    Color::srgb(1.0, 0.38, 0.38),
-    Color::srgb(0.32, 0.73, 1.0),
-    Color::srgb(0.42, 0.91, 0.60),
-    Color::srgb(1.0, 0.80, 0.28),
+    Color::srgb(0.84, 0.25, 0.23),
+    Color::srgb(0.20, 0.47, 0.76),
+    Color::srgb(0.15, 0.60, 0.33),
+    Color::srgb(0.93, 0.66, 0.12),
 ];
-
-#[derive(Resource)]
-pub(in crate::game) struct TrainingArt {
-    shapes: [Handle<Mesh>; 4],
-    colors: [Handle<ColorMaterial>; 4],
-}
-
-impl FromWorld for TrainingArt {
-    fn from_world(world: &mut World) -> Self {
-        let mut meshes = world.resource_mut::<Assets<Mesh>>();
-        let shapes = [
-            meshes.add(Circle::new(1.0)),
-            meshes.add(Rectangle::new(2.0, 2.0)),
-            meshes.add(RegularPolygon::new(1.0, 3)),
-            meshes.add(Rectangle::new(1.4, 1.4)),
-        ];
-        let colors = COLORS.map(|color| world.resource_mut::<Assets<ColorMaterial>>().add(color));
-        Self { shapes, colors }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum UiAction {
@@ -62,7 +43,8 @@ pub(in crate::game) struct TrainingVisual;
 struct Draw<'a, 'w, 's> {
     commands: &'a mut Commands<'w, 's>,
     font: &'a UiFont,
-    art: &'a TrainingArt,
+    art: &'a StoryArt,
+    kind: GameKind,
     depth: f32,
 }
 
@@ -78,10 +60,24 @@ impl Draw<'_, '_, '_> {
             .id()
     }
 
+    fn sticker(&mut self, sprite: Sprite, pos: Vec2, z: f32) -> Entity {
+        self.commands
+            .spawn((
+                sprite,
+                Transform::from_translation(pos.extend(z)),
+                GameEntity,
+                TrainingVisual,
+            ))
+            .id()
+    }
+    fn round(&mut self, pos: Vec2, size: Vec2, color: Color, z: f32) -> Entity {
+        self.sticker(self.art.rounded(size, color), pos, z)
+    }
     fn panel(&mut self, pos: Vec2, size: Vec2, fill: Color, border: Color) -> Entity {
-        self.depth += 0.02;
-        self.rect(pos, size, border, self.depth);
-        self.rect(pos, size - Vec2::splat(2.0), fill, self.depth + 0.01)
+        self.depth += 0.002;
+        let z = self.depth;
+        self.round(pos - Vec2::Y * 1.4, size, border, z);
+        self.round(pos, size - Vec2::splat(2.5), fill, z + 0.001)
     }
 
     fn text(&mut self, value: &str, pos: Vec2, size: f32, color: Color, anchor: Anchor) {
@@ -115,16 +111,16 @@ impl Draw<'_, '_, '_> {
     }
 
     fn button(&mut self, value: &str, pos: Vec2, size: Vec2, action: UiAction, selected: bool) {
-        let entity = self.panel(
-            pos,
-            size,
-            if selected {
-                Color::srgb(0.12, 0.25, 0.24)
-            } else {
-                CARD
-            },
-            if selected { MINT } else { EDGE },
-        );
+        let primary =
+            selected && action == UiAction::Game(Action::Primary) && !value.trim().is_empty();
+        let fill = if primary {
+            MINT
+        } else if selected {
+            Color::srgb(0.79, 0.91, 0.78)
+        } else {
+            CARD
+        };
+        let entity = self.panel(pos, size, fill, if selected { MINT } else { EDGE });
         self.commands.entity(entity).insert(GameButton {
             bounds: Rect::from_center_size(pos, size),
             action,
@@ -133,25 +129,22 @@ impl Draw<'_, '_, '_> {
             value,
             pos,
             18.0,
-            if selected { MINT } else { INK },
+            if primary { BG } else { INK },
             Anchor::CENTER,
         );
     }
 
     fn feature(&mut self, feature: Feature, pos: Vec2, size: f32) {
-        self.commands.spawn((
-            Mesh2d(self.art.shapes[feature.shape as usize % 4].clone()),
-            MeshMaterial2d(self.art.colors[feature.color as usize % 4].clone()),
-            Transform::from_translation(pos.extend(3.0))
-                .with_scale(Vec3::splat(size * 0.5))
-                .with_rotation(Quat::from_rotation_z(if feature.shape == 3 {
-                    std::f32::consts::FRAC_PI_4
-                } else {
-                    0.0
-                })),
-            GameEntity,
-            TrainingVisual,
-        ));
+        let shape = [6, 0, 5, 7][feature.shape as usize % 4];
+        self.sticker(
+            self.art.collection.form(
+                shape,
+                Vec2::splat(size * 1.11),
+                COLORS[feature.color as usize % 4],
+            ),
+            pos,
+            3.0,
+        );
     }
 
     fn bit_grid(
@@ -168,7 +161,7 @@ impl Draw<'_, '_, '_> {
                 pos,
                 Vec2::splat(cell - 5.0),
                 if on {
-                    Color::srgb(0.16, 0.48, 0.41)
+                    Color::srgb(0.79, 0.90, 0.78)
                 } else {
                     CARD
                 },
@@ -181,7 +174,27 @@ impl Draw<'_, '_, '_> {
                 });
             }
             if on {
-                self.rect(pos, Vec2::splat(cell * 0.45), MINT, 3.0);
+                match self.kind {
+                    GameKind::FlashGrid => {
+                        self.sticker(self.art.collection.token(4, cell * 0.63), pos, 3.0);
+                    }
+                    GameKind::Mirror => {
+                        self.round(
+                            pos,
+                            Vec2::splat(cell * 0.60),
+                            Color::srgb(0.15, 0.51, 0.65),
+                            3.0,
+                        );
+                    }
+                    _ => {
+                        self.round(
+                            pos,
+                            Vec2::splat(cell * 0.68),
+                            Color::srgb(0.79, 0.30, 0.19),
+                            3.0,
+                        );
+                    }
+                }
             }
         }
     }
@@ -322,19 +335,18 @@ fn board(draw: &mut Draw, stage: &TrainingStage, session: &GameSession) {
                 GOLD,
                 Anchor::CENTER,
             );
-            let entity = draw.panel(Vec2::new(0.0, -12.0), Vec2::new(270.0, 230.0), CARD, EDGE);
+            let entity = draw.panel(
+                Vec2::new(0.0, -12.0),
+                Vec2::new(270.0, 230.0),
+                Color::srgb(0.13, 0.24, 0.26),
+                EDGE,
+            );
             draw.commands.entity(entity).insert(GameButton {
                 bounds: Rect::from_center_size(Vec2::new(0.0, -12.0), Vec2::new(270.0, 230.0)),
                 action: UiAction::Game(Action::Primary),
             });
             if stage.feedback > 0.0 {
-                draw.text(
-                    "准备下一次",
-                    Vec2::new(0.0, 4.0),
-                    24.0,
-                    MUTED,
-                    Anchor::CENTER,
-                );
+                draw.text("准备下一次", Vec2::new(0.0, 4.0), 24.0, BG, Anchor::CENTER);
             } else {
                 draw.feature(
                     Feature {
@@ -348,7 +360,7 @@ fn board(draw: &mut Draw, stage: &TrainingStage, session: &GameSession) {
                     &format!("{} 秒", g.remaining.ceil() as u32),
                     Vec2::new(0.0, -95.0),
                     23.0,
-                    INK,
+                    BG,
                     Anchor::CENTER,
                 );
             }
@@ -375,18 +387,49 @@ fn board(draw: &mut Draw, stage: &TrainingStage, session: &GameSession) {
                     Anchor::CENTER,
                 );
             }
-            draw.text("=", Vec2::new(0.0, 62.0), 35.0, MUTED, Anchor::CENTER);
+            if let Some(icon) = draw.art.cover(GameKind::Balance, 59.0) {
+                draw.sticker(icon, Vec2::new(0.0, 95.0), 3.0);
+            }
+            let comparison = match g.target.cmp(&g.sum()) {
+                std::cmp::Ordering::Equal => "=",
+                std::cmp::Ordering::Greater => ">",
+                std::cmp::Ordering::Less => "<",
+            };
+            draw.text(
+                comparison,
+                Vec2::new(0.0, 42.0),
+                26.0,
+                MUTED,
+                Anchor::CENTER,
+            );
             let cols = g.weights.len() / 2;
             for (i, value) in g.weights.iter().enumerate() {
                 let pos = grid_pos(i, cols, 2, Vec2::new(0.0, -85.0), 100.0);
                 let pos = Vec2::new(pos.x, if i < cols { -48.0 } else { -125.0 });
                 draw.button(
-                    &format!("{}{}", if g.selected[i] { "✓ " } else { "" }, value),
+                    "",
                     pos,
                     Vec2::new(84.0, 60.0),
                     UiAction::Game(Action::Pick(i)),
                     i == stage.cursor || g.selected[i],
                 );
+                draw.sticker(
+                    draw.art
+                        .collection
+                        .tool(ActivityTool::Weight, Vec2::splat(55.0)),
+                    pos,
+                    3.0,
+                );
+                draw.text(
+                    &value.to_string(),
+                    pos - Vec2::Y * 7.0,
+                    20.0,
+                    INK,
+                    Anchor::CENTER,
+                );
+                if g.selected[i] {
+                    draw.text("✓", pos + Vec2::new(29.0, 16.0), 16.0, MINT, Anchor::CENTER);
+                }
             }
         }
         Challenge::Hanoi(g) => {
@@ -407,17 +450,26 @@ fn board(draw: &mut Draw, stage: &TrainingStage, session: &GameSession) {
                     if i == 2 { MINT } else { MUTED },
                     Anchor::CENTER,
                 );
-                draw.rect(Vec2::new(x, -18.0), Vec2::new(5.0, 170.0), EDGE, 2.0);
-                draw.rect(Vec2::new(x, -114.0), Vec2::new(175.0, 8.0), MUTED, 2.0);
+                draw.round(Vec2::new(x, -18.0), Vec2::new(9.0, 170.0), EDGE, 2.0);
+                draw.round(Vec2::new(x, -114.0), Vec2::new(175.0, 13.0), EDGE, 2.0);
                 for (j, &disk) in g.towers[i].iter().enumerate() {
                     let pos = Vec2::new(x, -96.0 + j as f32 * 29.0);
-                    draw.rect(
-                        pos,
-                        Vec2::new(32.0 + disk as f32 * 24.0, 24.0),
-                        COLORS[(disk - 1) % 4],
-                        3.0,
+                    let size = Vec2::new(32.0 + disk as f32 * 24.0, 29.0);
+                    let mut ring = draw.art.collection.tool(ActivityTool::Ring, size);
+                    ring.color = [
+                        Color::srgb(1.0, 0.70, 0.63),
+                        Color::srgb(0.55, 0.87, 1.0),
+                        Color::srgb(0.67, 1.0, 0.72),
+                        Color::WHITE,
+                    ][(disk - 1) % 4];
+                    draw.sticker(ring, pos, 3.0 + j as f32 * 0.01);
+                    draw.text(
+                        &disk.to_string(),
+                        pos - Vec2::Y * 4.0,
+                        16.0,
+                        INK,
+                        Anchor::CENTER,
                     );
-                    draw.text(&disk.to_string(), pos, 16.0, BG, Anchor::CENTER);
                 }
                 if g.held == Some(i) {
                     draw.text("已拿起", Vec2::new(x, 82.0), 18.0, GOLD, Anchor::CENTER);
@@ -449,11 +501,16 @@ fn board(draw: &mut Draw, stage: &TrainingStage, session: &GameSession) {
                     UiAction::Game(Action::Pick(i)),
                     stage.cursor == i,
                 );
-                if on {
-                    draw.feature(Feature { shape: 0, color: 3 }, pos, cell * 0.48);
+                let bulb = if on {
+                    ActivityTool::LitBulb
                 } else {
-                    draw.rect(pos, Vec2::splat(8.0), EDGE, 3.0);
-                }
+                    ActivityTool::DarkBulb
+                };
+                draw.sticker(
+                    draw.art.collection.tool(bulb, Vec2::splat(cell * 0.78)),
+                    pos,
+                    3.0,
+                );
             }
         }
         Challenge::Coding(g) => {
@@ -477,20 +534,21 @@ fn board(draw: &mut Draw, stage: &TrainingStage, session: &GameSession) {
                 draw.panel(
                     pos,
                     Vec2::splat(cell - 3.0),
-                    if blocked { EDGE } else { CARD },
-                    BG,
+                    if blocked {
+                        Color::srgb(0.66, 0.73, 0.60)
+                    } else {
+                        Color::srgb(0.95, 0.90, 0.73)
+                    },
+                    EDGE,
                 );
                 if blocked {
-                    draw.text("×", pos, 22.0, MUTED, Anchor::CENTER);
+                    draw.sticker(draw.art.tile(TileArt::Stone, cell * 0.79), pos, 2.8);
                 }
                 if i == g.n * g.n - 1 {
-                    draw.text("★", pos, 29.0, GOLD, Anchor::CENTER);
+                    draw.sticker(draw.art.collection.token(4, cell * 0.72), pos, 2.9);
                 }
                 if i == g.robot {
-                    draw.rect(pos, Vec2::splat(cell * 0.65), MINT, 3.0);
-                    for dx in [-5.0, 5.0] {
-                        draw.rect(pos + Vec2::new(dx, 3.0), Vec2::splat(3.0), BG, 4.0);
-                    }
+                    draw.sticker(draw.art.collection.album(23, cell * 0.90), pos, 3.0);
                 }
             }
             for (i, offset) in [
@@ -611,7 +669,7 @@ fn board(draw: &mut Draw, stage: &TrainingStage, session: &GameSession) {
 pub(in crate::game) fn render(
     mut commands: Commands,
     font: Res<UiFont>,
-    art: Res<TrainingArt>,
+    art: Res<StoryArt>,
     save: Res<SaveData>,
     mut stage: ResMut<TrainingStage>,
     session: Res<GameSession>,
@@ -628,12 +686,18 @@ pub(in crate::game) fn render(
         commands: &mut commands,
         font: &font,
         art: &art,
+        kind: stage.kind,
         depth: 1.0,
     };
-    draw.rect(Vec2::ZERO, Vec2::new(960.0, 540.0), BG, 0.5);
+    draw.round(Vec2::new(0.0, -12.0), Vec2::new(680.0, 412.0), EDGE, 0.55);
+    draw.round(Vec2::new(0.0, -11.0), Vec2::new(676.0, 407.0), BG, 0.6);
+    draw.round(Vec2::new(-157.0, 230.0), Vec2::new(365.0, 61.0), CARD, 0.7);
+    if let Some(icon) = art.cover(stage.kind, 56.0) {
+        draw.sticker(icon, Vec2::new(-307.0, 230.0), 2.1);
+    }
     draw.text(
         stage.kind.short_title(),
-        Vec2::new(-334.0, 241.0),
+        Vec2::new(-268.0, 240.0),
         27.0,
         INK,
         Anchor::CENTER_LEFT,
@@ -646,7 +710,7 @@ pub(in crate::game) fn render(
             stage.completed,
             logic::rounds(stage.kind, stage.level)
         ),
-        Vec2::new(-334.0, 206.0),
+        Vec2::new(-268.0, 213.0),
         16.0,
         MUTED,
         Anchor::CENTER_LEFT,
@@ -669,8 +733,17 @@ pub(in crate::game) fn render(
     );
     if !stage.started {
         draw.panel(Vec2::new(0.0, -20.0), Vec2::new(650.0, 286.0), CARD, EDGE);
-        draw.text(skill, Vec2::new(0.0, 73.0), 29.0, MINT, Anchor::CENTER);
-        draw.paragraph(help, Vec2::new(-284.0, 27.0), 568.0, 22.0);
+        if let Some(icon) = art.cover(stage.kind, 126.0) {
+            draw.sticker(icon, Vec2::new(-224.0, 16.0), 3.0);
+        }
+        draw.text(
+            skill,
+            Vec2::new(-136.0, 71.0),
+            25.0,
+            MINT,
+            Anchor::CENTER_LEFT,
+        );
+        draw.paragraph(help, Vec2::new(-136.0, 39.0), 424.0, 19.0);
         draw.text(
             "准备好再开始，按开始键可以暂停",
             Vec2::new(0.0, -67.0),

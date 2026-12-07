@@ -1,14 +1,13 @@
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 
-use crate::common::constants::FONT_BODY;
-use crate::common::px::{px, snap2};
+use crate::common::px::snap2;
 use crate::common::render::{UiFont, rect, text_anchored};
-use crate::common::theme::{ACCENT, BORDER, SURFACE, TEXT_MUTED, TEXT_PRIMARY};
-use crate::game::hud::{hud_bar, hud_text_anchored};
-use crate::game::model::{AgeTier, GameEntity};
+use crate::common::theme::BORDER;
+use crate::game::model::{AgeTier, GameEntity, GameKind};
 use crate::game::puzzle::PuzzleControls;
 use crate::game::puzzle::grid::{GridCursor, GridLayout};
+use crate::game::storybook::{self, StoryArt};
 
 use super::components::*;
 use super::constants::*;
@@ -16,11 +15,10 @@ use super::generator::{carve, conflicts, full_solution};
 use super::palette;
 use super::resources::SudokuStage;
 
-const HUD_BORDER: Color = Color::srgb(0.46, 0.55, 0.95);
-
 pub fn setup_stage(
     commands: &mut Commands,
     font: &UiFont,
+    art: &StoryArt,
     hud_root: Entity,
     level: u8,
     age: AgeTier,
@@ -35,6 +33,7 @@ pub fn setup_stage(
     let size = spec.size as i32;
     let layout = GridLayout::fit_in(size, size, BOARD_W, BOARD_H, BOARD_CENTER_Y);
     let cell = layout.cell_size;
+    art.grid_tray(commands, &layout, storybook::EDGE);
 
     for row in 0..size {
         for col in 0..size {
@@ -43,8 +42,12 @@ pub fn setup_stage(
             rect(commands, center, Vec2::splat(cell), palette::CELL_LINE, GameEntity);
             commands.spawn((
                 Sprite::from_color(
-                    if given[index] { palette::GIVEN_FILL } else { palette::CELL_FILL },
-                    Vec2::splat(cell - BORDER * 2.0),
+                    if given[index] {
+                        palette::GIVEN_FILL
+                    } else {
+                        palette::CELL_FILL
+                    },
+                    Vec2::splat(cell - 1.8),
                 ),
                 Transform::from_translation(center.extend(0.1)),
                 SudokuCell { index },
@@ -54,16 +57,28 @@ pub fn setup_stage(
             text_anchored(
                 commands, font,
                 &digit_label(board[index]),
-                center, FONT_BODY,
-                if given[index] { palette::GIVEN_TEXT } else { palette::FILLED_TEXT },
-                Anchor::CENTER, GameEntity,
+                center,
+                (cell * 0.53).clamp(19.0, 44.0),
+                if given[index] {
+                    palette::GIVEN_TEXT
+                } else {
+                    palette::FILLED_TEXT
+                },
+                Anchor::CENTER,
+                GameEntity,
             )
             .insert((SudokuCell { index }, SudokuCellText));
         }
     }
     spawn_box_lines(commands, &layout, spec.box_w as i32, spec.box_h as i32);
     spawn_cursor(commands, snap2(layout.cell_center(0, 0)), cell);
-    spawn_hud(commands, font, hud_root);
+    art.map_hud(
+        commands,
+        font,
+        hud_root,
+        GameKind::Sudoku,
+        (SudokuHud, SudokuScoreHud, SudokuMessage),
+    );
 
     let total_time = time_for(level, age);
     let mut stage = SudokuStage {
@@ -99,7 +114,7 @@ fn spawn_box_lines(commands: &mut Commands, layout: &GridLayout, box_w: i32, box
         layout.origin.x + (layout.cols - 1) as f32 * layout.cell_size * 0.5,
         layout.origin.y - (layout.rows - 1) as f32 * layout.cell_size * 0.5,
     );
-    let thickness = BORDER;
+    let thickness = 3.5;
     let mut line = |pos: Vec2, size: Vec2| {
         commands.spawn((
             Sprite::from_color(palette::BOX_LINE, size),
@@ -141,26 +156,4 @@ fn spawn_cursor(commands: &mut Commands, center: Vec2, cell: f32) {
             ChildOf(parent),
         ));
     }
-}
-
-fn spawn_hud(commands: &mut Commands, font: &UiFont, hud_root: Entity) {
-    hud_bar(commands, hud_root, 82.0, SURFACE, HUD_BORDER);
-    hud_text_anchored(
-        commands, font, hud_root, "儿童数独",
-        Vec2::new(px(-113.0), px(82.0)), FONT_BODY, TEXT_PRIMARY, Anchor::CENTER_LEFT, (),
-    );
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(113.0), px(82.0)),
-        FONT_BODY, ACCENT, Anchor::CENTER_RIGHT, SudokuHud,
-    );
-
-    hud_bar(commands, hud_root, -82.0, SURFACE, HUD_BORDER);
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(-113.0), px(-82.0)),
-        FONT_BODY, TEXT_MUTED, Anchor::CENTER_LEFT, SudokuScoreHud,
-    );
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(113.0), px(-82.0)),
-        FONT_BODY, ACCENT, Anchor::CENTER_RIGHT, SudokuMessage,
-    );
 }

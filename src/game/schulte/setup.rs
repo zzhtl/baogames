@@ -1,25 +1,23 @@
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 
-use crate::common::constants::FONT_BODY;
-use crate::common::px::{px, snap2};
+use crate::common::px::snap2;
 use crate::common::render::{UiFont, text_anchored};
-use crate::common::theme::{ACCENT, BORDER, SURFACE, TEXT_MUTED, TEXT_PRIMARY};
-use crate::game::hud::{hud_bar, hud_text_anchored};
-use crate::game::model::{AgeTier, GameEntity};
+use crate::common::theme::BORDER;
+use crate::game::model::{AgeTier, GameEntity, GameKind};
 use crate::game::puzzle::PuzzleControls;
 use crate::game::puzzle::grid::{GridCursor, GridLayout};
+use crate::game::storybook::StoryArt;
 
 use super::components::*;
 use super::constants::*;
 use super::palette;
 use super::resources::{SchulteMode, SchulteStage, build_board};
 
-const HUD_BORDER: Color = Color::srgb(0.36, 0.86, 0.70);
-
 pub fn setup_stage(
     commands: &mut Commands,
     font: &UiFont,
+    art: &StoryArt,
     hud_root: Entity,
     level: u8,
     age: AgeTier,
@@ -31,18 +29,34 @@ pub fn setup_stage(
     let layout = GridLayout::fit(size, size);
     let (cells, order) = build_board(size, mode);
 
+    art.grid_tray(commands, &layout, Color::srgb(0.79, 0.70, 0.49));
     let gap = (layout.cell_size * CELL_GAP_RATIO).max(BORDER);
     let tile = layout.cell_size - gap;
     for row in 0..size {
         for col in 0..size {
             let index = (row * size + col) as usize;
             let center = snap2(layout.cell_center(col, row));
-            spawn_cell(commands, font, center, tile, index, cells[index], mode);
+            let (number, color_id) = cells[index];
+            spawn_cell(
+                commands,
+                font,
+                art,
+                center,
+                tile,
+                index,
+                (number, number_color(color_id, mode)),
+            );
         }
     }
 
     spawn_cursor(commands, snap2(layout.cell_center(0, 0)), tile);
-    spawn_hud(commands, font, hud_root);
+    art.map_hud(
+        commands,
+        font,
+        hud_root,
+        GameKind::Schulte,
+        (SchulteHud, SchulteScoreHud, SchulteTarget),
+    );
 
     let total_time = time_for(level, age);
     commands.insert_resource(SchulteStage {
@@ -70,21 +84,21 @@ pub fn setup_stage(
 fn spawn_cell(
     commands: &mut Commands,
     font: &UiFont,
+    art: &StoryArt,
     center: Vec2,
     tile: f32,
     index: usize,
-    cell: (u32, u8),
-    mode: SchulteMode,
+    (number, color): (u32, Color),
 ) {
     commands.spawn((
-        Sprite::from_color(palette::CELL_BORDER, Vec2::splat(tile)),
+        art.rounded(Vec2::splat(tile), palette::CELL_BORDER),
         Transform::from_translation(center.extend(0.0)),
         SchulteCell { index },
         SchulteCellBorder,
         GameEntity,
     ));
     commands.spawn((
-        Sprite::from_color(palette::CELL_FILL, Vec2::splat(tile - BORDER * 2.0)),
+        art.rounded(Vec2::splat(tile - 3.5), palette::CELL_FILL),
         Transform::from_translation(center.extend(0.1)),
         SchulteCell { index },
         SchulteCellFill,
@@ -93,10 +107,10 @@ fn spawn_cell(
     text_anchored(
         commands,
         font,
-        &cell.0.to_string(),
+        &number.to_string(),
         center,
-        FONT_BODY,
-        number_color(cell.1, mode),
+        (tile * 0.49).clamp(20.0, 48.0),
+        color,
         Anchor::CENTER,
         GameEntity,
     )
@@ -136,26 +150,4 @@ fn spawn_cursor(commands: &mut Commands, center: Vec2, tile: f32) {
             ChildOf(parent),
         ));
     }
-}
-
-fn spawn_hud(commands: &mut Commands, font: &UiFont, hud_root: Entity) {
-    hud_bar(commands, hud_root, 82.0, SURFACE, HUD_BORDER);
-    hud_text_anchored(
-        commands, font, hud_root, "舒尔特方格",
-        Vec2::new(px(-113.0), px(82.0)), FONT_BODY, TEXT_PRIMARY, Anchor::CENTER_LEFT, (),
-    );
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(113.0), px(82.0)),
-        FONT_BODY, ACCENT, Anchor::CENTER_RIGHT, SchulteHud,
-    );
-
-    hud_bar(commands, hud_root, -82.0, SURFACE, HUD_BORDER);
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(-113.0), px(-82.0)),
-        FONT_BODY, TEXT_MUTED, Anchor::CENTER_LEFT, SchulteScoreHud,
-    );
-    hud_text_anchored(
-        commands, font, hud_root, "", Vec2::new(px(113.0), px(-82.0)),
-        FONT_BODY, ACCENT, Anchor::CENTER_RIGHT, SchulteTarget,
-    );
 }

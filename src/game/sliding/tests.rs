@@ -132,3 +132,74 @@ fn efficiency_bonus_rewards_short_solutions() {
     // 绕得太离谱也只是归零，不会反向加分
     assert_eq!(efficiency_bonus(9999, 20), 0);
 }
+
+#[test]
+fn moving_a_tile_keeps_its_painted_face_at_the_local_origin() {
+    use super::{
+        components::{SlideTile, SlideTileFace},
+        resources::SlidingStage,
+        systems::sliding_render_sync,
+    };
+    use crate::game::{
+        model::{GameKind, GameSession},
+        puzzle::grid::GridLayout,
+    };
+    use bevy::prelude::*;
+
+    let mut app = App::new();
+    let mut time = Time::<()>::default();
+    time.advance_by(std::time::Duration::from_secs(1));
+    let layout = GridLayout::fit(3, 3);
+    let target = layout.cell_center(0, 0);
+    app.insert_resource(time)
+        .insert_resource(GameSession {
+            kind: GameKind::Sliding,
+            level: 1,
+            score: 0,
+            lives: 1,
+            paused: false,
+            finished: false,
+            won: false,
+            status: String::new(),
+        })
+        .insert_resource(SlidingStage {
+            size: 3,
+            layout,
+            board: solved_board(3),
+            initial_board: solved_board(3),
+            moves: 0,
+            lower_bound: 0,
+            history: Vec::new(),
+            time_left: 60.0,
+            message: String::new(),
+            message_clock: 0.0,
+        })
+        .add_systems(Update, sliding_render_sync);
+    let tile = app
+        .world_mut()
+        .spawn((SlideTile { value: 1 }, Transform::default()))
+        .id();
+    let face = app
+        .world_mut()
+        .spawn((
+            SlideTile { value: 1 },
+            SlideTileFace,
+            Sprite::default(),
+            Transform::from_xyz(0.0, 0.0, 0.1),
+            ChildOf(tile),
+        ))
+        .id();
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<Transform>(tile)
+            .unwrap()
+            .translation
+            .truncate(),
+        target
+    );
+    assert_eq!(
+        app.world().get::<Transform>(face).unwrap().translation,
+        Vec3::new(0.0, 0.0, 0.1)
+    );
+}

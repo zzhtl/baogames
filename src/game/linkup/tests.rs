@@ -6,7 +6,7 @@ use crate::game::model::AgeTier;
 
 use super::constants::*;
 use super::link::{apply_gravity, find_any_move, find_path, has_any_move, reshuffle};
-use super::palette;
+use crate::game::storybook::collection::TOKEN_NAMES;
 use super::resources::build_tiles;
 
 /// `.` = 空格，其余字符按出现顺序映射成图案编号。
@@ -145,8 +145,7 @@ fn patterns_never_exceed_the_palette_or_the_pair_count() {
         for age in [AgeTier::Junior, AgeTier::Senior] {
             let (cols, rows) = grid_for(level, age);
             let patterns = patterns_for(level, age);
-            assert!(patterns <= palette::PATTERN_CHARS.len());
-            assert!(patterns <= palette::PATTERN_COLORS.len());
+            assert!(patterns <= TOKEN_NAMES.len());
             assert!(patterns <= (cols * rows / 2) as usize, "第 {level} 关图案种类比对数还多");
             assert!(patterns >= 1);
         }
