@@ -1,8 +1,8 @@
-//! 离线精灵预览工具：把游戏在用的 `SpriteDef` 直接光栅化成 PNG，无需运行 Bevy。
+//! 离线精灵预览工具：把游戏使用的像素精灵或绘本图集输出为 PNG，无需运行 Bevy。
 //!
 //! 用法：
 //! ```text
-//! cargo run --bin preview                      # 渲染全部 contra 精灵 + 场景
+//! cargo run --bin preview                      # 渲染全部已收录的精灵和魂斗罗场景
 //! cargo run --bin preview -- contra player     # 单个精灵：x8 放大图 + 实机尺寸图
 //! cargo run --bin preview -- contra scene      # 实战场景拼图（贴游戏背景色）
 //! cargo run --bin preview -- compare a.png b.png out.png   # 与参考图并排
@@ -19,19 +19,20 @@ use bevy::math::Vec2;
 
 use baogames::common::constants::{ARENA_W, WINDOW_W};
 use baogames::common::sprite_def::SpriteDef;
-use baogames::game::contra::palette as cp;
-use baogames::game::contra::sprites as cs;
-use baogames::game::bomb_maze::sprites as bms;
-use baogames::game::memory_match::sprites as ms;
-use baogames::game::sokoban::sprites as sk;
 use baogames::game::space_shooter::sprites as ss;
 use baogames::game::tank::sprites as ts;
+
+use baogames::game::storybook::{self, Arcade, TileArt, collection};
+use image::{
+    RgbaImage,
+    imageops::{self, FilterType},
+};
 
 use raster::{Canvas, View, sprite_bbox};
 
 const OUT_DIR: &str = "preview_out";
 /// 逻辑单位 → 屏幕像素的实机缩放比（相机 AutoMin 等比放大）。
-const REAL_SCALE: f32 = WINDOW_W as f32 / ARENA_W as f32;
+const REAL_SCALE: f32 = WINDOW_W as f32 / ARENA_W;
 /// 单精灵预览的放大倍率。
 const X8: f32 = 8.0;
 /// 实机图采样后为肉眼可见再做的整数放大。
@@ -44,77 +45,70 @@ fn main() {
 
     match argv.as_slice() {
         [] => {
-            render_all_contra();
-            render_all_tank();
-            render_all_space();
-            render_all_bomb();
-            render_all_memory();
-            render_all_soko();
+            for (game, _) in ROSTERS {
+                render_all(game);
+            }
         }
-        ["contra", "all"] => render_all_contra(),
         ["contra", "scene"] => render_contra_scene(),
-        ["contra", name] => match contra_sprite(name) {
-            Some(def) => render_sprite(&format!("contra_{name}"), def, scene_bg()),
-            None => eprintln!("未知 contra 精灵: {name}（player/prone/flip/soldier/sniper/jumper/heavy/gunner）"),
-        },
-        ["tank", "all"] => render_all_tank(),
-        ["tank", name] => match tank_sprite(name) {
-            Some(def) => render_sprite(&format!("tank_{name}"), def, Color::srgb(0.10, 0.10, 0.13)),
-            None => eprintln!("未知 tank 精灵: {name}（p1/p2/basic/fast/power/armor）"),
-        },
-        ["space", "all"] => render_all_space(),
-        ["space", name] => match space_sprite(name) {
-            Some(def) => render_sprite(&format!("space_{name}"), def, Color::srgb(0.03, 0.05, 0.10)),
-            None => eprintln!("未知 space 精灵: {name}（player/scout/sniper/bomber/carrier/boss/powerup）"),
-        },
-        ["bomb", "all"] => render_all_bomb(),
-        ["bomb", name] => match bomb_sprite(name) {
-            Some(def) => render_sprite(&format!("bomb_{name}"), def, Color::srgb(0.16, 0.28, 0.16)),
-            None => eprintln!("未知 bomb 精灵: {name}（player1/player2/balloom/oneal/doll/kondoria/bomb/hard/soft/flame/exit）"),
-        },
-        ["memory", "all"] => render_all_memory(),
-        ["memory", name] => match memory_sprite(name) {
-            Some(def) => render_sprite(&format!("memory_{name}"), def, Color::srgb(0.07, 0.09, 0.15)),
-            None => eprintln!("未知 memory 精灵: {name}（back/face/matched）"),
-        },
-        ["soko", "all"] => render_all_soko(),
-        ["soko", name] => match soko_sprite(name) {
-            Some(def) => render_sprite(&format!("soko_{name}"), def, Color::srgb(0.10, 0.13, 0.19)),
-            None => eprintln!("未知 soko 精灵: {name}（wall/floor/goal/box/boxdone/player）"),
-        },
+        [game, "all"] => render_all(game),
+        [game, name] => render_named(game, name),
         ["compare", a, b, out] => compare(a, b, out),
         _ => eprintln!("参数无法识别，见文件头用法说明"),
     }
 }
 
-fn contra_sprite(name: &str) -> Option<&'static SpriteDef> {
-    Some(match name {
-        "player" | "bill" => &cs::PLAYER_BILL,
-        "prone" => &cs::PLAYER_PRONE,
-        "flip" => &cs::PLAYER_FLIP,
-        "soldier" => &cs::ENEMY_SOLDIER,
-        "sniper" => &cs::ENEMY_SNIPER,
-        "jumper" => &cs::ENEMY_JUMPER,
-        "heavy" => &cs::ENEMY_HEAVY,
-        "gunner" => &cs::ENEMY_GUNNER,
-        "falcon" => &cs::FALCON,
-        "boss" => &cs::BOSS_BODY,
-        _ => return None,
-    })
+const ROSTERS: &[(&str, &[&str])] = &[
+    (
+        "contra",
+        &[
+            "player", "prone", "flip", "soldier", "sniper", "jumper", "heavy", "gunner", "falcon",
+            "boss",
+        ],
+    ),
+    (
+        "tank",
+        &[
+            "p1", "p2", "basic", "fast", "power", "armor", "brick", "steel", "water", "bush",
+            "ice", "base", "star", "grenade", "helmet", "onelife", "clock", "shovel",
+        ],
+    ),
+    (
+        "space",
+        &[
+            "player", "scout", "sniper", "bomber", "carrier", "boss", "powerup",
+        ],
+    ),
+    (
+        "bomb",
+        &[
+            "player1", "player2", "balloom", "oneal", "doll", "kondoria", "bomb", "hard", "soft",
+            "flame", "exit",
+        ],
+    ),
+    ("memory", &["back", "face", "matched"]),
+    (
+        "soko",
+        &["wall", "floor", "goal", "box", "boxdone", "player"],
+    ),
+];
+
+fn render_all(game: &str) {
+    if let Some((_, names)) = ROSTERS.iter().find(|(group, _)| *group == game) {
+        for name in *names {
+            render_named(game, name);
+        }
+        if game == "contra" {
+            render_contra_scene();
+        }
+    } else {
+        eprintln!("未知游戏 {game}");
+    }
 }
 
 fn tank_sprite(name: &str) -> Option<&'static SpriteDef> {
     Some(match name {
-        "p1" | "player1" => &ts::TANK_P1,
-        "p2" | "player2" => &ts::TANK_P2,
-        "basic" => &ts::TANK_ENEMY_BASIC,
-        "fast" => &ts::TANK_ENEMY_FAST,
-        "power" => &ts::TANK_ENEMY_POWER,
-        "armor" => &ts::TANK_ENEMY_ARMOR,
-        "brick" => &ts::BRICK_SUBTILE,
         "steel" => &ts::STEEL_TILE,
         "water" => &ts::WATER_TILE,
-        "bush" => &ts::BUSH_TILE,
         "ice" => &ts::ICE_TILE,
         "base" => &ts::BASE_EAGLE,
         "star" => &ts::PU_STAR,
@@ -127,119 +121,135 @@ fn tank_sprite(name: &str) -> Option<&'static SpriteDef> {
     })
 }
 
-fn render_all_tank() {
-    for name in [
-        "p1", "p2", "basic", "fast", "power", "armor", "brick", "steel", "water", "bush", "ice",
-        "base", "star", "grenade", "helmet", "onelife", "clock", "shovel",
-    ] {
-        if let Some(def) = tank_sprite(name) {
-            render_sprite(&format!("tank_{name}"), def, Color::srgb(0.10, 0.10, 0.13));
+fn painted_sprite(game: &str, name: &str) -> Option<(RgbaImage, Vec2)> {
+    let crop = |bytes: &[u8], (x, y): (u32, u32), size: u32| {
+        image::load_from_memory(bytes)
+            .expect("内嵌图集可以解码")
+            .crop_imm(x, y, size, size)
+            .into_rgba8()
+    };
+    let tile = |t: TileArt| crop(storybook::TILES, t.origin(), storybook::TILE_PIXELS);
+    let actor = |a: Arcade| crop(storybook::ARCADE, a.origin(), storybook::ARCADE_PIXELS);
+    let frame = |bytes, index: usize, cols, pixels| {
+        let r = collection::frame(index, cols, pixels);
+        crop(bytes, (r.min.x as u32, r.min.y as u32), pixels)
+    };
+    let square = |img, size| (img, Vec2::splat(size));
+    let vehicle = |i| frame(collection::VEHICLES, i, 4, 128);
+    let ranger = |i| frame(collection::RANGERS, i, 4, 128);
+    let (image, world_size) = match (game, name) {
+        ("soko", "floor") => (storybook::floor_pixels(false), 40.0),
+        ("soko", "player") => (
+            image::load_from_memory(storybook::GUIDE)
+                .expect("向导插画")
+                .into_rgba8(),
+            32.8,
+        ),
+        ("soko", "wall") => (tile(TileArt::Stone), 40.0),
+        ("soko", "goal") => (tile(TileArt::Target), 31.2),
+        ("soko", "box") => (tile(TileArt::Parcel), 34.8),
+        ("soko", "boxdone" | "done") => (tile(TileArt::Delivered), 34.8),
+        ("bomb", "player1" | "p1") => (actor(Arcade::Blue), 29.0),
+        ("bomb", "player2" | "p2") => (actor(Arcade::Red), 29.0),
+        ("bomb", "balloom") => (actor(Arcade::Balloon), 27.0),
+        ("bomb", "oneal") => (actor(Arcade::Orange), 27.0),
+        ("bomb", "doll") => (actor(Arcade::Doll), 27.0),
+        ("bomb", "kondoria") => (actor(Arcade::Bat), 27.0),
+        ("bomb", "bomb") => (actor(Arcade::Bomb), 28.0),
+        ("bomb", "flame") => (actor(Arcade::Burst), 32.0),
+        ("bomb", "hard") => (tile(TileArt::Stone), 36.5),
+        ("bomb", "soft") => (tile(TileArt::Brick), 35.4),
+        ("bomb", "exit") => (tile(TileArt::OpenGate), 34.0),
+        ("tank", "p1" | "player1") => (vehicle(0), 33.0),
+        ("tank", "p2" | "player2") => (vehicle(1), 33.0),
+        ("tank", "basic") => (vehicle(2), 33.0),
+        ("tank", "fast") => (vehicle(3), 33.0),
+        ("tank", "power") => (vehicle(4), 33.0),
+        ("tank", "armor") => (vehicle(5), 33.0),
+        ("tank", "brick") => (tile(TileArt::Brick), 16.4),
+        ("tank", "bush") => (tile(TileArt::Hedge), 32.0),
+        ("space", "player" | "ship") => (vehicle(6), ss::SHIP_PLAYER.size.y + 3.0),
+        ("space", name) => {
+            let (i, size) = match name {
+                "scout" => (7, ss::ENEMY_SCOUT.size),
+                "sniper" => (8, ss::ENEMY_SNIPER.size),
+                "bomber" => (9, ss::ENEMY_BOMBER.size),
+                "carrier" => (10, ss::ENEMY_CARRIER.size),
+                "boss" => (11, ss::ENEMY_BOSS.size),
+                _ => return None,
+            };
+            return Some((imageops::flip_vertical(&vehicle(i)), size));
         }
-    }
-}
-
-fn space_sprite(name: &str) -> Option<&'static SpriteDef> {
-    Some(match name {
-        "player" | "ship" => &ss::SHIP_PLAYER,
-        "scout" => &ss::ENEMY_SCOUT,
-        "sniper" => &ss::ENEMY_SNIPER,
-        "bomber" => &ss::ENEMY_BOMBER,
-        "carrier" => &ss::ENEMY_CARRIER,
-        "boss" => &ss::ENEMY_BOSS,
-        "powerup" => &ss::POWERUP_P,
+        ("contra", "player" | "bill") => (ranger(0), 34.0),
+        ("contra", "prone") => return Some((ranger(2), Vec2::new(33.0, 14.0 * 2.1))),
+        ("contra", "flip") => (ranger(3), 32.0),
+        ("contra", "soldier") => (ranger(4), 30.0),
+        ("contra", "sniper") => (ranger(5), 30.0),
+        ("contra", "jumper") => (ranger(6), 30.0),
+        ("contra", "heavy") => (ranger(7), 30.0),
+        ("contra", "gunner") => (ranger(8), 30.0),
+        ("contra", "falcon") => (ranger(9), 32.0),
+        ("contra", "boss") => return Some((ranger(10), Vec2::new(220.0, 240.0))),
+        ("memory", "back" | "face" | "matched" | "done") => {
+            let back = name == "back";
+            let state = if back {
+                0
+            } else if name == "face" {
+                1
+            } else {
+                2
+            };
+            let mut card = collection::card_paper(state);
+            let icon = frame(collection::TOKENS, if back { 2 } else { 0 }, 6, 120);
+            let n = if back { 64 } else { 82 };
+            imageops::overlay(
+                &mut card,
+                &imageops::resize(&icon, n, n, FilterType::Lanczos3),
+                i64::from(128 - n) / 2,
+                if back { 32 } else { 10 },
+            );
+            (card, 66.0)
+        }
         _ => return None,
-    })
+    };
+    Some(square(image, world_size))
 }
 
-fn render_all_space() {
-    for name in ["player", "scout", "sniper", "bomber", "carrier", "boss", "powerup"] {
-        if let Some(def) = space_sprite(name) {
-            render_sprite(&format!("space_{name}"), def, Color::srgb(0.03, 0.05, 0.10));
-        }
+fn render_named(game: &str, name: &str) {
+    let stem = format!("{game}_{name}");
+    if let Some((image, size)) = painted_sprite(game, name) {
+        let bitmap = |scale: f32| {
+            imageops::resize(
+                &image,
+                (size.x * scale).round() as u32,
+                (size.y * scale).round() as u32,
+                FilterType::Lanczos3,
+            )
+        };
+        bitmap(X8)
+            .save(format!("{OUT_DIR}/{stem}_x8.png"))
+            .expect("精灵预览可写入");
+        let real = bitmap(REAL_SCALE);
+        imageops::resize(
+            &real,
+            real.width() * REAL_ZOOM,
+            real.height() * REAL_ZOOM,
+            FilterType::Nearest,
+        )
+        .save(format!("{OUT_DIR}/{stem}_real.png"))
+        .expect("实机尺寸预览可写入");
+    } else if game == "tank"
+        && let Some(def) = tank_sprite(name)
+    {
+        render_sprite(&stem, def, Color::srgb(0.10, 0.10, 0.13));
+    } else if (game, name) == ("space", "powerup") {
+        render_sprite(&stem, &ss::POWERUP_P, Color::srgb(0.03, 0.05, 0.10));
+    } else {
+        eprintln!("未知 {game} 精灵 {name}");
     }
 }
 
-fn bomb_sprite(name: &str) -> Option<&'static SpriteDef> {
-    Some(match name {
-        "player1" | "p1" => &bms::BM_PLAYER1,
-        "player2" | "p2" => &bms::BM_PLAYER2,
-        "balloom" => &bms::ENEMY_BALLOOM,
-        "oneal" => &bms::ENEMY_ONEAL,
-        "doll" => &bms::ENEMY_DOLL,
-        "kondoria" => &bms::ENEMY_KONDORIA,
-        "bomb" => &bms::BOMB_DEF,
-        "hard" => &bms::HARD_WALL,
-        "soft" => &bms::SOFT_WALL,
-        "flame" => &bms::FLAME_DEF,
-        "exit" => &bms::EXIT_DEF,
-        _ => return None,
-    })
-}
-
-fn render_all_bomb() {
-    for name in [
-        "player1", "player2", "balloom", "oneal", "doll", "kondoria", "bomb", "hard", "soft",
-        "flame", "exit",
-    ] {
-        if let Some(def) = bomb_sprite(name) {
-            render_sprite(&format!("bomb_{name}"), def, Color::srgb(0.16, 0.28, 0.16));
-        }
-    }
-}
-
-fn memory_sprite(name: &str) -> Option<&'static SpriteDef> {
-    Some(match name {
-        "back" => &ms::CARD_BACK,
-        "face" => &ms::CARD_FACE,
-        "matched" | "done" => &ms::CARD_FACE_MATCHED,
-        _ => return None,
-    })
-}
-
-fn render_all_memory() {
-    for name in ["back", "face", "matched"] {
-        if let Some(def) = memory_sprite(name) {
-            render_sprite(&format!("memory_{name}"), def, Color::srgb(0.07, 0.09, 0.15));
-        }
-    }
-}
-
-fn soko_sprite(name: &str) -> Option<&'static SpriteDef> {
-    Some(match name {
-        "wall" => &sk::WALL_TILE,
-        "floor" => &sk::FLOOR_TILE,
-        "goal" => &sk::GOAL_TILE,
-        "box" => &sk::BOX_WOOD,
-        "boxdone" | "done" => &sk::BOX_DONE,
-        "player" => &sk::SOKO_PLAYER,
-        _ => return None,
-    })
-}
-
-fn render_all_soko() {
-    for name in ["wall", "floor", "goal", "box", "boxdone", "player"] {
-        if let Some(def) = soko_sprite(name) {
-            render_sprite(&format!("soko_{name}"), def, Color::srgb(0.10, 0.13, 0.19));
-        }
-    }
-}
-
-fn scene_bg() -> Color {
-    cp::COLOR_SKY_HI
-}
-
-fn render_all_contra() {
-    for name in [
-        "player", "prone", "flip", "soldier", "sniper", "jumper", "heavy", "gunner", "falcon", "boss",
-    ] {
-        if let Some(def) = contra_sprite(name) {
-            render_sprite(&format!("contra_{name}"), def, scene_bg());
-        }
-    }
-    render_contra_scene();
-}
-
-/// 单精灵：x8 放大图 + 实机尺寸图（按 1.333× 采样后整数放大）。
+/// 单精灵的放大图和实机尺寸图。
 fn render_sprite(stem: &str, def: &SpriteDef, bg: Color) {
     let pad = 3.0;
     let bb = sprite_bbox(def);
@@ -261,44 +271,51 @@ fn render_sprite(stem: &str, def: &SpriteDef, bg: Color) {
     println!("✓ {stem}: 包络 {:.0}×{:.0}，实机约 {:.0}px 宽", def.size.x, def.size.y, def.size.x * REAL_SCALE);
 }
 
-/// 实战场景：Bill 与三种敌兵脚底对齐地面线，贴游戏夜空背景，检查互相可读与等高关系。
+/// 同一组角色分别在两种采样密度绘制，脚底与地面齐平。
 fn render_contra_scene() {
-    let roster: [(&SpriteDef, &str); 4] = [
-        (&cs::PLAYER_BILL, "Bill"),
-        (&cs::ENEMY_SOLDIER, "Soldier"),
-        (&cs::ENEMY_SNIPER, "Sniper"),
-        (&cs::ENEMY_JUMPER, "Jumper"),
-    ];
-    let ground_y = 0.0;
-    let spacing = 40.0;
-    let view = View {
-        min_x: -22.0,
-        min_y: -12.0,
-        max_x: spacing * roster.len() as f32 - 6.0,
-        max_y: 38.0,
-    };
-    let mut canvas = Canvas::new(view, X8, cp::COLOR_SKY_HI);
-    // 草皮 + 岩壁地面带
-    canvas.fill_band(ground_y - 3.0, 6.0, cp::COLOR_GRASS_MID);
-    canvas.fill_band(ground_y - 9.0, 8.0, cp::COLOR_ROCK_MID);
-    for (i, (def, _)) in roster.iter().enumerate() {
-        let x = i as f32 * spacing;
-        // 脚底（包络底 = origin.y - size.y/2）落在 ground_y
-        let oy = ground_y + def.size.y * 0.5;
-        canvas.draw_sprite(def, Vec2::new(x, oy));
+    let background = image::load_from_memory(include_bytes!(
+        "../../../assets/storybook/collection/jungle.jpg"
+    ))
+    .expect("丛林远景");
+    let soil = image::load_from_memory(include_bytes!(
+        "../../../assets/storybook/collection/cliff.jpg"
+    ))
+    .expect("草土地形");
+    let roster = ["player", "soldier", "sniper", "jumper"]
+        .map(|name| painted_sprite("contra", name).unwrap());
+    for (scale, zoom, name) in [
+        (X8, 1, "contra_scene"),
+        (REAL_SCALE, REAL_ZOOM, "contra_scene_real"),
+    ] {
+        let w = (180.0 * scale).round() as u32;
+        let h = (54.0 * scale).round() as u32;
+        let ground = (42.0 * scale).round() as i64;
+        let mut scene = background
+            .resize_to_fill(w, h, FilterType::Triangle)
+            .into_rgba8();
+        imageops::overlay(
+            &mut scene,
+            &soil
+                .resize_exact(w, h - ground as u32, FilterType::Triangle)
+                .into_rgba8(),
+            0,
+            ground,
+        );
+        for (i, (image, size)) in roster.iter().enumerate() {
+            let sprite = imageops::resize(
+                image,
+                (size.x * scale).round() as u32,
+                (size.y * scale).round() as u32,
+                FilterType::Lanczos3,
+            );
+            let x =
+                ((23.0 + 44.0 * i as f32) * scale).round() as i64 - i64::from(sprite.width()) / 2;
+            imageops::overlay(&mut scene, &sprite, x, ground - i64::from(sprite.height()));
+        }
+        imageops::resize(&scene, w * zoom, h * zoom, FilterType::Nearest)
+            .save(format!("{OUT_DIR}/{name}.png"))
+            .expect("并排场景可写入");
     }
-    canvas.save(&format!("{OUT_DIR}/contra_scene.png"), 1);
-    // 同时出一张实机尺寸的场景，检查小尺寸可读性
-    let mut real = Canvas::new(view, REAL_SCALE, cp::COLOR_SKY_HI);
-    real.fill_band(ground_y - 3.0, 6.0, cp::COLOR_GRASS_MID);
-    real.fill_band(ground_y - 9.0, 8.0, cp::COLOR_ROCK_MID);
-    for (i, (def, _)) in roster.iter().enumerate() {
-        let x = i as f32 * spacing;
-        let oy = ground_y + def.size.y * 0.5;
-        real.draw_sprite(def, Vec2::new(x, oy));
-    }
-    real.save(&format!("{OUT_DIR}/contra_scene_real.png"), REAL_ZOOM);
-    println!("✓ contra_scene: {} 个角色并列", roster.len());
 }
 
 /// 把"我的精灵图"与参考截图并排（参考图等比缩到等高），便于校准配色/姿势。

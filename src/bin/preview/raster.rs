@@ -80,12 +80,6 @@ impl Canvas {
         }
     }
 
-    /// 在逻辑坐标里画一条实色横带（地面等场景装饰）。
-    pub fn fill_band(&mut self, cy: f32, h: f32, color: Color) {
-        let cx = (self.view.min_x + self.view.max_x) * 0.5;
-        self.fill_logical(cx, cy, self.view.width(), h, color);
-    }
-
     /// 最近邻整数放大 `zoom` 倍后存为 PNG。zoom 用于把"实机小尺寸"放大到肉眼可见。
     pub fn save(&self, path: &str, zoom: u32) {
         let zoom = zoom.max(1);

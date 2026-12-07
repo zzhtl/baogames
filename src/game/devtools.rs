@@ -14,6 +14,7 @@
 //! 模拟时间固定为每帧 1/60 秒，预览、倒计时与路线执行可复现。
 
 use bevy::app::AppExit;
+use bevy::ecs::system::SystemParam;
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
@@ -23,7 +24,9 @@ use crate::common::input::ActionInputSet;
 use crate::common::settings::{InputAction, InputBindings, PlayerSlot};
 use crate::common::settings::DisplayMode;
 
-use super::model::{AgeTier, AppState, GameKind, GameSession, SaveData, SelectedGame};
+use super::model::{
+    AgeTier, AppState, BoardMode, Difficulty, GameKind, GameSession, GoSize, SaveData, SelectedGame,
+};
 
 /// 截图落盘是异步的，拍完要留几帧给它写完。
 const SHOT_SETTLE: u32 = 6;
@@ -37,6 +40,19 @@ enum Step {
     Key(KeyCode, bool),
     CheckSelection(GameKind),
     CheckLevel(u8),
+    CheckCrates {
+        total: usize,
+        delivered: usize,
+    },
+    WalkMaze {
+        to_key: bool,
+    },
+    CheckMaze {
+        has_key: bool,
+    },
+    CheckBoard(u32, Option<(usize, bool)>),
+    CheckGo(GoSize, [u32; 2], bool),
+    CheckBoardMode(BoardMode, Difficulty),
     CheckAge { toggled: bool },
     CheckState(AppState),
     CheckMusicIncrease,
@@ -63,6 +79,14 @@ impl Script {
     fn click_world(mut self, x: f32, y: f32) -> Self {
         self.0.extend([Step::ClickWorld(Vec2::new(x, y)), Step::Wait(1), Step::ReleaseMouse, Step::Wait(3)]);
         self
+    }
+
+    fn go_point(self, x: i8, y: i8) -> Self {
+        // 标准盘首尾交叉点相距 344 个世界单位，中间有 18 个间隔。
+        self.click_world(
+            -291.0 + f32::from(x) * 344.0 / 18.0,
+            172.0 - f32::from(y) * 344.0 / 18.0,
+        )
     }
 
     fn click(mut self, x: f32, y: f32) -> Self {
@@ -130,8 +154,251 @@ fn training_scene(kind: GameKind, age: AgeTier, name: &'static str) -> Script {
         .click_world(0.0, -120.0).wait(8).shot(name)
 }
 
+fn board_menu(kind: GameKind) -> Script {
+    let slot = kind.index() - GameKind::Xiangqi.index();
+    Script::default()
+        .goto_menu()
+        .wait(4)
+        .click(330.0, 218.0)
+        .click(
+            120.0 + (slot % 2) as f32 * 380.0,
+            280.0 + (slot / 2) as f32 * 96.0,
+        )
+}
+
+const BOARD_SCENES: &[(&str, GameKind)] = &[
+    ("board_xiangqi", GameKind::Xiangqi),
+    ("board_go", GameKind::Go),
+    ("board_junqi", GameKind::Junqi),
+    ("board_chess", GameKind::Chess),
+    ("board_halma", GameKind::ChineseCheckers),
+    ("board_reversi", GameKind::Reversi),
+];
+
 fn script_for(scene: &str) -> Option<Script> {
+    if let Some(&(name, kind)) = BOARD_SCENES.iter().find(|(name, _)| *name == scene) {
+        let mut s = board_menu(kind).click(1150.0, 408.0);
+        if kind == GameKind::Go {
+            s = s.click(990.0, 454.0);
+        }
+        s = s.click(1000.0, 568.0).wait(5);
+        if kind == GameKind::Go {
+            s.0.push(Step::CheckGo(GoSize::Nineteen, [0, 0], false));
+            s = s
+                .go_point(3, 15)
+                .go_point(15, 3)
+                .go_point(15, 15)
+                .go_point(3, 3)
+                .go_point(5, 2)
+                .go_point(2, 5)
+                .go_point(3, 9)
+                .go_point(14, 5);
+        }
+        s.0.push(Step::CheckSelection(kind));
+        s.0.push(Step::CheckBoard(
+            if kind == GameKind::Go { 8 } else { 0 },
+            None,
+        ));
+        return Some(s.shot(name));
+    }
     let s = match scene {
+        "board_menu" => board_menu(GameKind::ChineseCheckers)
+            .click(1020.0, 408.0)
+            .click(1074.0, 498.0)
+            .shot("board_menu"),
+        "board_lesson" => {
+            let mut s = board_menu(GameKind::Go)
+                .click(896.0, 408.0)
+                .click(1000.0, 568.0)
+                .wait(5)
+                .click_world(-119.0, 43.0);
+            s.0.push(Step::CheckBoard(0, Some((1, false))));
+            s = s
+                .click_world(-119.0, 0.0)
+                .click_world(226.0, -70.0)
+                .shot("board_lesson")
+                .click_world(-119.0, -43.0);
+            s.0.push(Step::CheckBoard(1, Some((2, true))));
+            s = s
+                .tap(InputAction::Reset)
+                .click_world(-119.0, -43.0)
+                .click_world(226.0, -70.0)
+                .click_world(-119.0, -43.0)
+                .click_world(226.0, -70.0)
+                .click_world(-119.0, -43.0);
+            s.0.push(Step::CheckBoard(1, Some((4, true))));
+            s = s.click_world(226.0, -70.0).wait(8);
+            s.0.push(Step::CheckBoardMode(BoardMode::Computer, Difficulty::Easy));
+            s.0.push(Step::CheckGo(GoSize::Nine, [0, 0], false));
+            s.0.push(Step::CheckBoard(0, None));
+            s
+        }
+        "board_computer" => {
+            let mut s = board_menu(GameKind::Chess).click(1020.0, 408.0);
+            for (i, level) in Difficulty::ALL.into_iter().enumerate() {
+                s = s.click(890.0 + i as f32 * 92.0, 498.0);
+                s.0.push(Step::CheckBoardMode(BoardMode::Computer, level));
+            }
+            s = s
+                .click(1000.0, 568.0)
+                .wait(6)
+                .tap(InputAction::Start)
+                .click_world(-96.0, -115.0)
+                .click_world(-96.0, -23.0);
+            s.0.push(Step::CheckBoard(0, None));
+            s = s
+                .tap(InputAction::Start)
+                .click_world(-96.0, -115.0)
+                .click_world(-96.0, -23.0)
+                .wait(100);
+            s.0.push(Step::CheckBoard(2, None));
+            s.shot("board_computer")
+        }
+        "board_go_ai" => {
+            let mut s = board_menu(GameKind::Go)
+                .click(1020.0, 408.0)
+                .click(990.0, 454.0)
+                .click(1175.0, 507.0)
+                .click(1000.0, 568.0)
+                .wait(7)
+                .go_point(15, 3)
+                .wait(110);
+            s.0.push(Step::CheckBoardMode(
+                BoardMode::Computer,
+                Difficulty::Expert,
+            ));
+            s.0.push(Step::CheckGo(GoSize::Nineteen, [0, 0], false));
+            s.0.push(Step::CheckBoard(2, None));
+            s = s
+                .shot("board_go_ai")
+                .tap(InputAction::Back)
+                .wait(5)
+                .click(1020.0, 408.0)
+                .tap(InputAction::Down)
+                .tap(InputAction::Right)
+                .tap(InputAction::Primary)
+                .wait(6);
+            s.0.push(Step::CheckGo(GoSize::Nine, [0, 0], false));
+            s
+        }
+        "board_result" => {
+            let mut s = board_menu(GameKind::Go)
+                .click(1150.0, 408.0)
+                .click(990.0, 454.0)
+                .click(1000.0, 568.0)
+                .wait(6)
+                .go_point(0, 2)
+                .go_point(0, 0)
+                .go_point(1, 2)
+                .go_point(1, 0)
+                .go_point(2, 2)
+                .go_point(18, 18)
+                .go_point(2, 1)
+                .tap(InputAction::Secondary)
+                .go_point(2, 0)
+                .click_world(226.0, -155.0)
+                .click_world(226.0, -155.0);
+            s.0.push(Step::CheckGo(GoSize::Nineteen, [0, 0], true));
+            s = s.go_point(0, 0).tap(InputAction::Reset);
+            s.0.push(Step::CheckGo(GoSize::Nineteen, [0, 0], false));
+            s = s
+                .tap(InputAction::Secondary)
+                .tap(InputAction::Secondary)
+                .go_point(1, 0)
+                .click_world(226.0, -102.0);
+            s.0.push(Step::CheckGo(GoSize::Nineteen, [0, 0], true));
+            s = s.click_world(226.0, -102.0);
+            s.0.push(Step::CheckResult { won: true });
+            s = s
+                .shot("board_result")
+                .click_world(226.0, -70.0)
+                .wait(6)
+                .go_point(17, 18)
+                .go_point(18, 18)
+                .go_point(18, 17);
+            s.0.push(Step::CheckGo(GoSize::Nineteen, [1, 0], false));
+            s
+        }
+
+        "story_soko_delivery" => {
+            let mut s = Script::default().goto_menu();
+            s.0.push(Step::SetDisplay(DisplayMode::Widescreen16x9));
+            s = s.enter(GameKind::Sokoban, 3).wait(4);
+            for _ in 0..4 {
+                s = s.tap(InputAction::Right);
+            }
+            s.0.push(Step::CheckCrates {
+                total: 2,
+                delivered: 1,
+            });
+            s = s.tap(InputAction::Secondary);
+            s.0.push(Step::CheckCrates {
+                total: 2,
+                delivered: 0,
+            });
+            s = s
+                .tap(InputAction::Right)
+                .wait(14)
+                .shot("story_soko_delivery");
+            s.0.push(Step::CheckCrates {
+                total: 2,
+                delivered: 1,
+            });
+            s.0.push(Step::SetDisplay(DisplayMode::Classic4x3));
+            s
+        }
+        "story_soko_win" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .enter(GameKind::Sokoban, 1)
+                .wait(4);
+            for _ in 0..3 {
+                s = s.tap(InputAction::Right);
+            }
+            s.0.push(Step::CheckResult { won: true });
+            s.wait(6).shot("story_soko_win")
+        }
+        "story_maze_key" => {
+            let mut s = Script::default().goto_menu();
+            s.0.push(Step::SetAge(AgeTier::Junior));
+            s = s.enter(GameKind::MazeRun, 4).wait(5);
+            s.0.push(Step::CheckMaze { has_key: false });
+            s.0.push(Step::WalkMaze { to_key: true });
+            s = s.wait(6);
+            s.0.push(Step::CheckMaze { has_key: true });
+            s = s.shot("story_maze_key");
+            s.0.push(Step::WalkMaze { to_key: false });
+            s = s.wait(3);
+            s.0.push(Step::CheckResult { won: true });
+            s
+        }
+        "story_maze_fog" => {
+            let mut s = Script::default().goto_menu();
+            s.0.extend([Step::SetAge(AgeTier::Senior), Step::SetDpi(Some(2.0))]);
+            s = s
+                .enter(GameKind::MazeRun, 7)
+                .wait(5)
+                .tap(InputAction::Right)
+                .tap(InputAction::Down)
+                .wait(4);
+            s.0.push(Step::CheckMaze { has_key: false });
+            s = s.shot("story_maze_fog").goto_menu();
+            s.0.extend([Step::SetDpi(None), Step::SetAge(AgeTier::Junior)]);
+            s
+        }
+        "story_bomb_action" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .enter(GameKind::BombMaze, 1)
+                .wait(5)
+                .tap(InputAction::Primary);
+            s.0.extend([
+                Step::Press(InputAction::Right),
+                Step::Wait(24),
+                Step::Release(InputAction::Right),
+            ]);
+            s.wait(5).shot("story_bomb_action")
+        }
         "menu_library" => Script::default().goto_menu().wait(6).shot("menu_library"),
         // 动作一：卡带墙 → 选关焦点
         "menu_stage" => Script::default()
@@ -204,10 +471,108 @@ fn script_for(scene: &str) -> Option<Script> {
             s.0.push(Step::CheckMusicIncrease);
             s.shot("menu_mouse_settings")
         }
-        "game_tank" => game_scene(GameKind::Tank, "game_tank"),
+        "game_tank" => Script::default()
+            .goto_menu()
+            .enter(GameKind::Tank, 1)
+            .wait(4)
+            .tap(InputAction::Primary)
+            .wait(208)
+            .tap(InputAction::Primary)
+            .wait(12)
+            .shot("game_tank"),
+        "collection_tank_mode" => game_scene(GameKind::Tank, "collection_tank_mode"),
+        "collection_cards" => Script::default()
+            .goto_menu()
+            .enter(GameKind::MemoryMatch, 10)
+            .wait(125)
+            .tap(InputAction::Primary)
+            .wait(12)
+            .shot("collection_cards"),
+        "collection_sudoku" => {
+            let mut s = Script::default().goto_menu();
+            s.0.push(Step::SetAge(AgeTier::Senior));
+            s.enter(GameKind::Sudoku, 10)
+                .wait(9)
+                .shot("collection_sudoku")
+        }
+        "collection_links" => {
+            let mut s = Script::default().goto_menu();
+            s.0.push(Step::SetAge(AgeTier::Senior));
+            s.enter(GameKind::LinkUp, 10)
+                .wait(9)
+                .shot("collection_links")
+        }
+        "collection_cave" => Script::default()
+            .goto_menu()
+            .enter(GameKind::SuperMario, 2)
+            .wait(20)
+            .shot("collection_cave"),
+        "collection_clouds" => Script::default()
+            .goto_menu()
+            .enter(GameKind::SuperMario, 3)
+            .wait(20)
+            .shot("collection_clouds"),
+        "collection_castle" => Script::default()
+            .goto_menu()
+            .enter(GameKind::SuperMario, 4)
+            .wait(20)
+            .shot("collection_castle"),
+        "collection_ranger" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .enter(GameKind::Contra, 2)
+                .wait(20);
+            s.0.extend([
+                Step::Press(InputAction::Down),
+                Step::Wait(8),
+            ]);
+            s = s.shot("collection_ranger");
+            s.0.push(Step::Release(InputAction::Down));
+            s
+        }
+        "collection_bubbles" => Script::default()
+            .goto_menu()
+            .enter(GameKind::BubbleBobble, 10)
+            .wait(5)
+            .tap(InputAction::Primary)
+            .wait(28)
+            .shot("collection_bubbles"),
+        "collection_intro" => Script::default()
+            .goto_menu()
+            .enter(GameKind::Balance, 1)
+            .wait(8)
+            .shot("collection_intro"),
         "game_bomb_maze" => game_scene(GameKind::BombMaze, "game_bomb_maze"),
-        "game_space_shooter" => game_scene(GameKind::SpaceShooter, "game_space_shooter"),
-        "game_super_mario" => game_scene(GameKind::SuperMario, "game_super_mario"),
+        "game_space_shooter" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .enter(GameKind::SpaceShooter, 1)
+                .wait(170);
+            s.0.push(Step::Press(InputAction::Primary));
+            s = s.wait(46).shot("game_space_shooter");
+            s.0.push(Step::Release(InputAction::Primary));
+            s
+        }
+        "game_super_mario" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .enter(GameKind::SuperMario, 1)
+                .wait(12);
+            s.0.extend([
+                Step::Press(InputAction::Right),
+                Step::Press(InputAction::Primary),
+                Step::Wait(54),
+                Step::Press(InputAction::Secondary),
+                Step::Wait(15),
+            ]);
+            s = s.shot("game_super_mario");
+            s.0.extend([
+                Step::Release(InputAction::Right),
+                Step::Release(InputAction::Primary),
+                Step::Release(InputAction::Secondary),
+            ]);
+            s
+        }
         "game_contra" => game_scene(GameKind::Contra, "game_contra"),
         "game_bubble" => game_scene(GameKind::BubbleBobble, "game_bubble"),
         "game_memory" => game_scene(GameKind::MemoryMatch, "game_memory"),
@@ -252,7 +617,7 @@ fn script_for(scene: &str) -> Option<Script> {
                 .click(520.0, 280.0);
             s.0.push(Step::CheckSelection(GameKind::Detective));
             s = s.shot("menu_puzzle_page3").key(KeyCode::Tab);
-            s.0.push(Step::CheckSelection(GameKind::Sokoban));
+            s.0.push(Step::CheckSelection(GameKind::Reversi));
             s
         }
         "game_hanoi_mouse_win" => {
@@ -328,6 +693,31 @@ fn script_for(scene: &str) -> Option<Script> {
     Some(s)
 }
 
+const COLLECTION_SCENES: &[&str] = &[
+    "game_tank",
+    "game_space_shooter",
+    "game_super_mario",
+    "game_contra",
+    "game_bubble",
+    "game_memory",
+    "game_schulte",
+    "game_stroop",
+    "game_sudoku",
+    "game_sliding",
+    "game_linkup",
+    "game_simon",
+    "game_spotdiff",
+    "game_pattern_junior",
+    "game_flash_grid_senior",
+    "game_mirror_junior",
+    "game_reaction_senior",
+    "game_balance_senior",
+    "game_hanoi_senior",
+    "game_lights_junior",
+    "game_coding_senior",
+    "game_rotation_senior",
+    "game_detective_junior",
+];
 const ALL_SCENES: &[&str] = &[
     "menu_library",
     "menu_stage",
@@ -386,6 +776,26 @@ const ALL_SCENES: &[&str] = &[
     "game_flash_recall",
     "game_hanoi_wide",
     "game_hanoi_hidpi",
+    "board_menu",
+    "board_lesson",
+    "board_computer",
+    "board_result",
+    "board_go_ai",
+    "story_soko_delivery",
+    "story_soko_win",
+    "story_maze_key",
+    "story_maze_fog",
+    "story_bomb_action",
+    "collection_tank_mode",
+    "collection_cards",
+    "collection_sudoku",
+    "collection_links",
+    "collection_cave",
+    "collection_clouds",
+    "collection_castle",
+    "collection_ranger",
+    "collection_bubbles",
+    "collection_intro",
 ];
 
 #[derive(Resource)]
@@ -426,10 +836,41 @@ pub(super) struct CapturePlugin {
 impl Plugin for CapturePlugin {
     fn build(&self, app: &mut App) {
         let mut steps = Vec::new();
-        if self.scene == "all" {
-            for name in ALL_SCENES {
-                let script = script_for(name).expect("ALL_SCENES 里的场景必须都有脚本");
-                steps.extend(script.0);
+        if matches!(
+            self.scene.as_str(),
+            "all" | "boards" | "storybook" | "collection" | "collection_checks"
+        ) {
+            for name in ALL_SCENES
+                .iter()
+                .copied()
+                .chain(BOARD_SCENES.iter().map(|(name, _)| *name))
+            {
+                let include = match self.scene.as_str() {
+                    "all" => true,
+                    "boards" => name.starts_with("board_"),
+                    "collection" => {
+                        COLLECTION_SCENES.contains(&name)
+                            || matches!(name, "menu_library" | "menu_puzzle_page3")
+                    }
+                    "collection_checks" => {
+                        name.starts_with("collection_")
+                            || matches!(
+                                name,
+                                "game_hanoi_mouse_win"
+                                    | "game_hanoi_wide"
+                                    | "game_hanoi_hidpi"
+                                    | "game_flash_recall"
+                            )
+                    }
+                    _ => {
+                        name.starts_with("board_")
+                            || name.starts_with("story_")
+                            || matches!(name, "game_maze" | "game_bomb_maze" | "game_sokoban")
+                    }
+                };
+                if include {
+                    steps.extend(script_for(name).expect("注册的场景必须有脚本").0);
+                }
             }
         } else {
             let script = script_for(&self.scene)
@@ -463,6 +904,54 @@ fn remember_script_input(keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput
     runner.mouse = mouse.clone();
 }
 
+#[derive(SystemParam)]
+struct MapVisuals<'w, 's> {
+    maze: Option<Res<'w, super::maze::MazeStage>>,
+    gate: Query<'w, 's, (&'static Sprite, &'static Visibility), With<super::maze::MazeExit>>,
+    key: Query<'w, 's, &'static Visibility, With<super::maze::MazeKey>>,
+    floors: Query<
+        'w,
+        's,
+        (&'static super::maze::MazeTile, &'static Sprite),
+        With<super::maze::MazeFloor>,
+    >,
+    crates: Query<'w, 's, &'static Sprite, With<super::sokoban::SokoBox>>,
+    art: Res<'w, super::storybook::StoryArt>,
+}
+
+// 路线来自本局生成的迷宫，按正常键位走到钥匙和出口。
+fn maze_walk(stage: &super::maze::MazeStage, to_key: bool) -> Script {
+    let goal = if to_key {
+        stage.key.expect("本关有钥匙")
+    } else {
+        stage.exit
+    };
+    let distance = super::maze::generator::distances(
+        &stage.walls,
+        stage.cols as usize,
+        stage.rows as usize,
+        (goal.0 as usize, goal.1 as usize),
+    );
+    let mut at = stage.player;
+    let mut script = Script::default();
+    while at != goal {
+        let remaining = distance[stage.index(at.0, at.1).unwrap()].expect("目标可达");
+        let (x, y, action) = [
+            (-1, 0, InputAction::Left),
+            (1, 0, InputAction::Right),
+            (0, -1, InputAction::Up),
+            (0, 1, InputAction::Down),
+        ]
+        .into_iter()
+        .map(|(dx, dy, a)| (at.0 + dx, at.1 + dy, a))
+        .find(|&(x, y, _)| stage.index(x, y).and_then(|i| distance[i]) == Some(remaining - 1))
+        .expect("有下一步可走");
+        at = (x, y);
+        script = script.tap(action);
+    }
+    script
+}
+
 #[allow(clippy::too_many_arguments)]
 fn drive_capture(
     mut commands: Commands,
@@ -477,6 +966,8 @@ fn drive_capture(
     mut session: Option<ResMut<GameSession>>,
     mut next_state: ResMut<NextState<AppState>>,
     state: Res<State<AppState>>,
+    board: Option<Res<super::board::BoardStage>>,
+    visuals: MapVisuals,
     mut exit: MessageWriter<AppExit>,
 ) {
     // 自动化期间只使用脚本键鼠，避免桌面真实输入和窗口焦点事件污染回归结果。
@@ -540,6 +1031,82 @@ fn drive_capture(
                 assert!(!playing.finished);
             }
             Step::CheckSelection(kind) => assert_eq!(selected.0, *kind, "菜单选择与预期不符"),
+            Step::CheckCrates { total, delivered } => {
+                use super::storybook::TileArt;
+                assert_eq!(visuals.crates.iter().count(), *total);
+                assert_eq!(
+                    visuals
+                        .crates
+                        .iter()
+                        .filter(|s| s.rect == Some(TileArt::Delivered.rect()))
+                        .count(),
+                    *delivered
+                );
+                assert_eq!(
+                    visuals
+                        .crates
+                        .iter()
+                        .filter(|s| s.rect == Some(TileArt::Parcel.rect()))
+                        .count(),
+                    total - delivered
+                );
+            }
+            Step::WalkMaze { to_key } => {
+                let path = maze_walk(visuals.maze.as_deref().expect("迷宫已进入"), *to_key);
+                let cursor = runner.cursor;
+                runner.steps.splice(cursor..cursor, path.0);
+            }
+            Step::CheckMaze { has_key } => {
+                use super::storybook::TileArt;
+                let maze = visuals.maze.as_deref().expect("迷宫已进入");
+                let (gate, vis) = visuals.gate.single().expect("迷宫出口");
+                assert_eq!(maze.has_key, *has_key);
+                assert_eq!(
+                    gate.rect,
+                    Some(
+                        if maze.exit_open() {
+                            TileArt::OpenGate
+                        } else {
+                            TileArt::ClosedGate
+                        }
+                        .rect()
+                    )
+                );
+                assert_eq!(
+                    *vis == Visibility::Hidden,
+                    !maze.is_visible(maze.exit.0, maze.exit.1)
+                );
+                let (x, y) = maze.key.expect("迷宫钥匙");
+                assert_eq!(
+                    *visuals.key.single().unwrap() == Visibility::Hidden,
+                    *has_key || !maze.is_visible(x, y)
+                );
+                for (tile, sprite) in &visuals.floors {
+                    let walked = maze.visited[maze.index(tile.col, tile.row).unwrap()];
+                    assert_eq!(
+                        sprite.image,
+                        if walked {
+                            visuals.art.walked.clone()
+                        } else {
+                            visuals.art.floor.clone()
+                        }
+                    );
+                }
+            }
+            Step::CheckGo(size, captures, reviewing) => assert_eq!(
+                board
+                    .as_deref()
+                    .and_then(super::board::BoardStage::go_progress),
+                Some((*size, *captures, *reviewing)),
+                "围棋盘型、提子或数子状态不符"
+            ),
+            Step::CheckBoard(ply, lesson) => assert_eq!(
+                board.as_deref().expect("棋盘应该已打开").progress(),
+                (*ply, *lesson)
+            ),
+            Step::CheckBoardMode(mode, level) => {
+                assert_eq!((save.board_mode, save.difficulty), (*mode, *level))
+            }
             Step::CheckLevel(level) => assert_eq!(save.selected_levels[selected.0.index()], *level, "鼠标选关未生效"),
             Step::CheckAge { toggled } => assert_eq!(save.age_tier, if *toggled { runner.initial_age.toggled() } else { runner.initial_age }, "年龄档切换未生效"),
             Step::CheckState(expected) => assert_eq!(state.get(), expected, "菜单/游戏状态与预期不符"),
