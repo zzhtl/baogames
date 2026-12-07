@@ -12,38 +12,36 @@ pub fn space_hud_update(
     save: Res<SaveData>,
     state: Res<SpaceState>,
     enemies: Query<&SpaceEnemy>,
-    mut hud: Query<&mut Text2d, (With<SpaceHud>, Without<SpaceMessageText>)>,
+    mut hud: Query<(&SpaceHud, &mut Text2d), Without<SpaceMessageText>>,
     mut message: Query<&mut Text2d, (With<SpaceMessageText>, Without<SpaceHud>)>,
 ) {
     if session.kind != GameKind::SpaceShooter {
         return;
     }
-    if let Ok(mut t) = hud.single_mut() {
-        let high = save.high_scores[GameKind::SpaceShooter.index()].max(session.score);
-        let boss_line = if state.boss_spawned && !state.boss_defeated {
-            let boss_hp = enemies
-                .iter()
-                .find(|e| e.kind == EnemyKind::Boss)
-                .map(|e| e.hp.max(0))
-                .unwrap_or(0);
-            format!("BOSS {}", gauge(boss_hp, state.boss_hp_max, 6))
-        } else {
-            String::new()
-        };
-        set_text(
-            &mut t,
-            &format!(
-                "分数 {}\n纪录 {}\n生命 {}\n火力 LV.{}\n回避 x{}\n波次 {}/{}\n{}",
-                session.score,
-                high,
-                session.lives.max(0),
-                state.power,
-                state.rolls,
+    for (row, mut label) in &mut hud {
+        let value = match row {
+            SpaceHud::Score => session.score.to_string(),
+            SpaceHud::Record => save.high_scores[session.kind.index()]
+                .max(session.score)
+                .to_string(),
+            SpaceHud::Lives => format!("♥ ×{}", session.lives.max(0)),
+            SpaceHud::Power => format!("{} 级", state.power),
+            SpaceHud::Rolls => format!("{} 次", state.rolls),
+            SpaceHud::Wave => format!(
+                "{} / {}",
                 (state.wave_idx + 1).min(TOTAL_WAVES_BEFORE_BOSS),
-                TOTAL_WAVES_BEFORE_BOSS,
-                boss_line
+                TOTAL_WAVES_BEFORE_BOSS
             ),
-        );
+            SpaceHud::Opponents if state.boss_spawned && !state.boss_defeated => {
+                let hp = enemies
+                    .iter()
+                    .find(|e| e.kind == EnemyKind::Boss)
+                    .map_or(0, |e| e.hp.max(0));
+                format!("首领 {}", gauge(hp, state.boss_hp_max, 6))
+            }
+            SpaceHud::Opponents => format!("{} 架", enemies.iter().count()),
+        };
+        set_text(&mut label, &value);
     }
     // 暂停/结束由统一覆盖层显示，这里只放玩法瞬时消息
     if let Ok(mut t) = message.single_mut() {

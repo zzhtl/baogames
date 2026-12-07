@@ -201,6 +201,9 @@ pub enum ContraHudKind {
 
 // 命数图标（顶部 HUD 上显示的小 Bill 头）
 #[derive(Component)]
+pub struct RangerVisual;
+
+#[derive(Component)]
 pub struct ContraHudLifeIcon {
     pub idx: i32,
 }

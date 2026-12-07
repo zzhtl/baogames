@@ -59,7 +59,14 @@ pub struct BubbleCeiling;
 pub struct BubbleDeadLine;
 
 #[derive(Component)]
-pub struct BubbleHud;
+pub enum BubbleHud {
+    Score,
+    Record,
+    Level,
+    Left,
+    Streak,
+    UntilDrop,
+}
 
 #[derive(Component)]
 pub struct BubbleMessage;

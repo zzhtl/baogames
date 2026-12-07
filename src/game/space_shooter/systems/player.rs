@@ -146,22 +146,19 @@ fn fire_player_volley(commands: &mut Commands, pos: Vec2, power: u8) {
 pub fn space_player_blink(
     time: Res<Time>,
     session: Res<GameSession>,
-    mut players: Query<(&SpaceShipPlayer, &mut Transform, &mut Visibility), Without<SpaceEngineFlame>>,
+    mut players: Query<(&SpaceShipPlayer, &mut Transform, &mut Sprite), Without<SpaceEngineFlame>>,
     mut flames: Query<&mut Transform, (With<SpaceEngineFlame>, Without<SpaceShipPlayer>)>,
 ) {
     if session.kind != GameKind::SpaceShooter {
         return;
     }
-    for (player, mut transform, mut visibility) in &mut players {
-        if player.roll_left > 0.0 {
-            *visibility = Visibility::Inherited;
+    for (player, mut transform, mut sprite) in &mut players {
+        let alpha = if player.roll_left <= 0.0 && player.invincible_left > 0.0 {
+            0.78 + 0.22 * player.blink_phase.sin()
         } else {
-            *visibility = if player.invincible_left > 0.0 && player.blink_phase.sin() < 0.0 {
-                Visibility::Hidden
-            } else {
-                Visibility::Inherited
-            };
-        }
+            1.0
+        };
+        sprite.color = Color::WHITE.with_alpha(alpha);
         let bank = -player.move_dir.x * 0.11;
         let roll = if player.roll_left > 0.0 {
             (1.0 - player.roll_left / PLAYER_ROLL_TIME) * std::f32::consts::TAU

@@ -32,29 +32,7 @@ pub const PEEK_TIME: f32 = 0.8;
 pub const PREVIEW_TIME: f32 = 1.8;
 pub const CARD_FLIP_TIME: f32 = 0.18;
 
-// 字符库（最多支持 24 对）。
-pub const PAIR_CHARS: [&str; 24] = [
-    "花", "果", "星", "月", "日", "云", "雨", "雪", "风", "火", "水", "山",
-    "海", "鱼", "鸟", "虫", "车", "船", "伞", "糖", "笑", "家", "灯", "书",
-];
+// 每种插画对应的中文名称（最多 24 对）。
+pub const PAIR_CHARS: [&str; 24] = crate::game::storybook::collection::TOKEN_NAMES;
 
-// 每个 pair_id 的字符颜色（鲜艳且适合儿童）。
-pub fn pair_color(idx: u32) -> Color {
-    const PALETTE: [Color; 12] = [
-        Color::srgb(0.95, 0.32, 0.42),
-        Color::srgb(0.98, 0.55, 0.20),
-        Color::srgb(0.96, 0.72, 0.20),
-        Color::srgb(0.56, 0.78, 0.28),
-        Color::srgb(0.20, 0.78, 0.42),
-        Color::srgb(0.20, 0.74, 0.78),
-        Color::srgb(0.24, 0.58, 0.96),
-        Color::srgb(0.40, 0.40, 0.92),
-        Color::srgb(0.66, 0.36, 0.94),
-        Color::srgb(0.92, 0.40, 0.78),
-        Color::srgb(0.92, 0.30, 0.58),
-        Color::srgb(0.66, 0.46, 0.28),
-    ];
-    PALETTE[(idx as usize) % PALETTE.len()]
-}
-
-pub const COLOR_CURSOR: Color = Color::srgb(1.0, 0.94, 0.32);
+pub const COLOR_CURSOR: Color = Color::srgb(0.67, 0.22, 0.075);

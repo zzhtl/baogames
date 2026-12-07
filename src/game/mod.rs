@@ -367,7 +367,6 @@ pub fn run() {
             contra::contra_boss_flash_update,
             contra::contra_turret_flash_update,
             contra::contra_offscreen_cleanup,
-            contra::contra_player_blink,
             contra::contra_player_animation,
             contra::contra_camera_follow,
             contra::contra_hud_update,
@@ -690,21 +689,40 @@ fn setup_game(
     }
 
     match selected.0 {
-        GameKind::Tank => tank::setup_stage(&mut commands, &font, hud_root, level),
+        GameKind::Tank => tank::setup_stage(
+            &mut commands,
+            &font,
+            &art,
+            hud_root,
+            level,
+            &save.settings.bindings[0],
+        ),
         GameKind::BombMaze => bomb_maze::setup_stage(&mut commands, &font, &art, hud_root, level),
-        GameKind::SpaceShooter => space_shooter::setup_stage(&mut commands, &font, hud_root, level),
-        GameKind::SuperMario => super_mario::setup_stage(&mut commands, &font, hud_root, level),
+        GameKind::SpaceShooter => space_shooter::setup_stage(
+            &mut commands,
+            &font,
+            &art,
+            hud_root,
+            level,
+            &save.settings.bindings[0],
+        ),
+        GameKind::SuperMario => {
+            super_mario::setup_stage(&mut commands, &font, &art, hud_root, level)
+        }
         GameKind::Contra => contra::setup_stage(
             &mut commands,
             &font,
+            &art,
             hud_root,
             level,
             save.high_scores[GameKind::Contra.index()],
         ),
         GameKind::BubbleBobble => {
-            bubble_shooter::setup_stage(&mut commands, &bubble_assets, &font, hud_root, level)
+            bubble_shooter::setup_stage(&mut commands, &bubble_assets, &font, &art, hud_root, level)
         }
-        GameKind::MemoryMatch => memory_match::setup_stage(&mut commands, &font, hud_root, level),
+        GameKind::MemoryMatch => {
+            memory_match::setup_stage(&mut commands, &font, &art, hud_root, level)
+        }
         GameKind::Sokoban => sokoban::setup_stage(&mut commands, &font, &art, hud_root, level),
         // 益智八款多收一个年龄档：决定起始网格、限时与干扰强度。
         GameKind::Schulte => {

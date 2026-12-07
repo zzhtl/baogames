@@ -1,4 +1,4 @@
-//! 魂斗罗精灵的共享定义（游戏渲染 + 离线预览同源）。
+//! 魂斗罗原版像素角色及尺寸定义。绘本角色由 storybook 图集和离线预览共同使用。
 //!
 //! 这些 `SpriteDef` 既被 `setup_actors.rs` 通过 `spawn_sprite_def` 渲染进游戏，
 //! 也被 `cargo run --bin preview -- contra <name>` 离线光栅化成 PNG。改这里一处，

@@ -1,8 +1,6 @@
-//! 记忆翻翻乐卡片精灵（游戏渲染 + 离线预览同源）。
+//! 原版 64×64 像素卡牌。当前翻牌和离线预览使用 storybook 的纸牌与插画。
 //!
-//! 卡片按 canonical 64×64 绘制，游戏内按 `cell / 64` 整体缩放组节点。
 //! 圆角用「横长 + 竖长 + 中方」三块矩形叠出 4px 阶梯内收。
-//! `cargo run --bin preview -- memory back` 出预览图。
 
 use bevy::prelude::Vec2;
 

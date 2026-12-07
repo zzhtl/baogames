@@ -12,14 +12,14 @@ pub fn mario_koopa_ai(
     time: Res<Time>,
     session: Res<GameSession>,
     mut commands: Commands,
-    mut q_koopa: Query<(Entity, &mut Koopa, &mut Transform), Without<MarioPlayer>>,
+    mut q_koopa: Query<(Entity, &mut Koopa, &mut Transform, &mut Sprite), Without<MarioPlayer>>,
     solid_q: Query<(&Transform, &Solid), (Without<MarioPlayer>, Without<Koopa>)>,
 ) {
     if session.paused {
         return;
     }
     let dt = time.delta_secs().min(0.033);
-    for (e, mut k, mut tr) in &mut q_koopa {
+    for (e, mut k, mut tr, mut sprite) in &mut q_koopa {
         if k.dead {
             commands.entity(e).despawn();
             continue;
@@ -109,6 +109,17 @@ pub fn mario_koopa_ai(
                 }
             }
         }
+        let walking = matches!(k.state, KoopaState::Walking);
+        let frame = match (walking, k.kind) {
+            (true, KoopaKind::Green) => 9,
+            (true, KoopaKind::Red) => 10,
+            (false, KoopaKind::Green) => 11,
+            (false, KoopaKind::Red) => 12,
+        };
+        sprite.rect = Some(crate::game::storybook::collection::frame(frame, 4, 128));
+        sprite.custom_size =
+            Some(Vec2::splat(if walking { KOOPA_H } else { SHELL_W }) / ACTOR_SCALE);
+        sprite.flip_x = k.vel.x < 0.0;
         k.on_ground = on_ground;
         tr.translation.x = pos.x;
         tr.translation.y = pos.y;

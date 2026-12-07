@@ -19,8 +19,7 @@ pub use cleanup::contra_offscreen_cleanup;
 pub use combat::contra_player_vs_enemy;
 pub use effects::{
     contra_boss_flash_update, contra_explosion_update, contra_muzzle_flash_update,
-    contra_player_animation, contra_player_blink, contra_player_pose_sync,
-    contra_turret_flash_update,
+    contra_player_animation, contra_player_pose_sync, contra_turret_flash_update,
 };
 pub use enemy::contra_enemy_ai;
 pub use hud::contra_hud_update;

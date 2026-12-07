@@ -1,26 +1,19 @@
 use bevy::prelude::*;
 
-use crate::common::render::{UiFont, attach_sprite_parts, spawn_sprite_def};
+use crate::common::render::UiFont;
 use crate::game::model::GameEntity;
+use crate::game::storybook::collection::CollectionArt;
 
 use super::components::*;
 use super::constants::*;
 use super::palette::*;
 use super::resources::*;
-use super::sprites::{
-    BOSS_BODY, ENEMY_GUNNER, ENEMY_HEAVY, ENEMY_JUMPER, ENEMY_SNIPER, ENEMY_SOLDIER, FALCON,
-    PLAYER_BILL, PLAYER_FLIP, PLAYER_PRONE,
-};
 
 pub fn spawn_player(commands: &mut Commands, pos: Vec2) {
-    // 精灵几何见 sprites::PLAYER_BILL（游戏与离线预览同源）。
-    spawn_sprite_def(
-        commands,
-        &PLAYER_BILL,
-        pos,
-        Z_PLAYER,
-        GameEntity,
-        (
+    let player = commands
+        .spawn((
+            Sprite::from_color(Color::NONE, Vec2::new(PLAYER_W, PLAYER_H)),
+            Transform::from_translation(pos.extend(Z_PLAYER)),
             ContraPlayer {
                 vel: Vec2::ZERO,
                 on_ground: false,
@@ -38,22 +31,15 @@ pub fn spawn_player(commands: &mut Commands, pos: Vec2) {
                 landing_t: 0.0,
             },
             GameEntity,
-        ),
-    );
-}
-
-pub fn rebuild_player_visual(
-    commands: &mut Commands,
-    player: Entity,
-    pose: ContraPlayerPose,
-) {
-    commands.entity(player).despawn_related::<Children>();
-    let def = match pose {
-        ContraPlayerPose::Stand => &PLAYER_BILL,
-        ContraPlayerPose::Prone => &PLAYER_PRONE,
-        ContraPlayerPose::Flip => &PLAYER_FLIP,
-    };
-    attach_sprite_parts(commands, player, def, GameEntity);
+        ))
+        .id();
+    commands.spawn((
+        CollectionArt::ranger(0, Vec2::splat(PLAYER_H + 2.0)),
+        Transform::from_xyz(0.0, 0.0, 0.05),
+        RangerVisual,
+        GameEntity,
+        ChildOf(player),
+    ));
 }
 
 pub fn spawn_enemy(commands: &mut Commands, mark: &EnemySpawnMark) {
@@ -62,62 +48,52 @@ pub fn spawn_enemy(commands: &mut Commands, mark: &EnemySpawnMark) {
     } else {
         0.0
     };
-    // 精灵几何见 sprites::ENEMY_*（兵种仅躯干配色不同）。
-    let def = match mark.kind {
-        EnemyKind::Soldier => &ENEMY_SOLDIER,
-        EnemyKind::Sniper => &ENEMY_SNIPER,
-        EnemyKind::Jumper => &ENEMY_JUMPER,
-        EnemyKind::Heavy => &ENEMY_HEAVY,
-        EnemyKind::Gunner => &ENEMY_GUNNER,
+    let frame = match mark.kind {
+        EnemyKind::Soldier => 4,
+        EnemyKind::Sniper => 5,
+        EnemyKind::Jumper => 6,
+        EnemyKind::Heavy => 7,
+        EnemyKind::Gunner => 8,
     };
     let hp = match mark.kind {
         EnemyKind::Heavy => 3,
         EnemyKind::Gunner => 2,
         _ => 1,
     };
-    spawn_sprite_def(
-        commands,
-        def,
-        mark.pos,
-        Z_ENEMY,
-        GameEntity,
-        (
-            ContraEnemy {
-                kind: mark.kind,
-                vel: Vec2::new(0.0, vy),
-                on_ground: false,
-                facing: mark.facing,
-                fire_cd: match mark.kind {
-                    EnemyKind::Sniper => 0.6,
-                    EnemyKind::Gunner => 0.5,
-                    _ => 1.2,
-                },
-                ai_t: 0.0,
-                hp,
-                hit_t: 0.0,
-                recoil_t: 0.0,
+    commands.spawn((
+        CollectionArt::ranger(frame, Vec2::splat(ENEMY_H + 2.0)),
+        Transform::from_translation(mark.pos.extend(Z_ENEMY)),
+        ContraEnemy {
+            kind: mark.kind,
+            vel: Vec2::new(0.0, vy),
+            on_ground: false,
+            facing: mark.facing,
+            fire_cd: match mark.kind {
+                EnemyKind::Sniper => 0.6,
+                EnemyKind::Gunner => 0.5,
+                _ => 1.2,
             },
-            GameEntity,
-        ),
-    );
+            ai_t: 0.0,
+            hp,
+            hit_t: 0.0,
+            recoil_t: 0.0,
+        },
+        GameEntity,
+    ));
 }
 
 pub fn spawn_falcon(commands: &mut Commands, mark: &FalconMark) {
-    // 精灵几何见 sprites::FALCON。
-    let parent = spawn_sprite_def(
-        commands,
-        &FALCON,
-        mark.start,
-        Z_PICKUP + 0.1,
-        GameEntity,
-        (
+    let parent = commands
+        .spawn((
+            CollectionArt::ranger(9, Vec2::splat(FALCON_W)),
+            Transform::from_translation(mark.start.extend(Z_PICKUP + 0.1)),
             ContraFalcon {
                 vel: Vec2::new(mark.vx, 0.0),
                 weapon: mark.weapon,
             },
             GameEntity,
-        ),
-    );
+        ))
+        .id();
     // 爪间携带的武器色圆点（动态，照所投武器染色）
     commands
         .spawn((
@@ -228,14 +204,10 @@ pub fn spawn_enemy_bullet(commands: &mut Commands, pos: Vec2, dir: Vec2) {
 
 pub fn spawn_boss(commands: &mut Commands, x: f32, hp: i32) {
     let center_y = GROUND_TOP + BOSS_H * 0.5;
-    // 要塞主体见 sprites::BOSS_BODY（机械装甲墙 + 中央能量核弱点）。
-    let boss = spawn_sprite_def(
-        commands,
-        &BOSS_BODY,
-        Vec2::new(x, center_y),
-        Z_BOSS,
-        GameEntity,
-        (
+    let boss = commands
+        .spawn((
+            CollectionArt::ranger(10, Vec2::new(BOSS_W, BOSS_H)),
+            Transform::from_xyz(x, center_y, Z_BOSS),
             ContraBoss {
                 hp,
                 die_t: 0.0,
@@ -243,8 +215,26 @@ pub fn spawn_boss(commands: &mut Commands, x: f32, hp: i32) {
                 spawn_t: 0.0,
             },
             GameEntity,
-        ),
-    );
+        ))
+        .id();
+    // 四角标明可命中的核心边缘，保留中间发光的图案。
+    let edge = BOSS_CORE_SIZE * 0.5 - 2.0;
+    for x_sign in [-1.0, 1.0] {
+        for y_sign in [-1.0, 1.0] {
+            for (size, offset) in [
+                (Vec2::new(10.0, 3.0), Vec2::new(-3.5 * x_sign, 0.0)),
+                (Vec2::new(3.0, 10.0), Vec2::new(0.0, -3.5 * y_sign)),
+            ] {
+                let pos = Vec2::new(x_sign, y_sign) * edge + offset;
+                commands.spawn((
+                    Sprite::from_color(Color::srgb(1.0, 0.89, 0.47), size),
+                    Transform::from_translation(pos.extend(0.13)),
+                    GameEntity,
+                    ChildOf(boss),
+                ));
+            }
+        }
+    }
     commands
         .spawn((
             Sprite::from_color(Color::srgba(1.0, 1.0, 1.0, 0.0), Vec2::splat(48.0)),

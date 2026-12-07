@@ -32,7 +32,8 @@ pub fn mario_camera_follow(
     }
     ctr.translation.y = 0.0;
     for mut btr in &mut bg_q {
-        btr.translation.x = ctr.translation.x;
+        btr.translation.x =
+            ctr.translation.x + (0.5 - ctr.translation.x / level_world_max_x()) * 130.0;
         btr.translation.y = ctr.translation.y;
     }
 }

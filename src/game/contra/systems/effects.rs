@@ -3,26 +3,39 @@ use bevy::prelude::*;
 use crate::game::model::GameSession;
 
 use super::super::components::*;
+use super::super::constants::{PLAYER_H, PRONE_H};
 use super::super::palette::*;
-use super::super::setup_actors::rebuild_player_visual;
+use crate::game::storybook::collection::frame;
 
 pub fn contra_player_pose_sync(
-    mut commands: Commands,
-    mut q: Query<(Entity, &mut ContraPlayer)>,
+    mut players: Query<(&mut ContraPlayer, &Children)>,
+    mut visuals: Query<&mut Sprite, With<RangerVisual>>,
 ) {
-    let Ok((entity, mut player)) = q.single_mut() else {
-        return;
-    };
-    let pose = if player.dead_timer > 0.0 || !player.on_ground {
-        ContraPlayerPose::Flip
-    } else if player.prone {
-        ContraPlayerPose::Prone
-    } else {
-        ContraPlayerPose::Stand
-    };
-    if pose != player.pose {
-        rebuild_player_visual(&mut commands, entity, pose);
+    for (mut player, children) in &mut players {
+        let (pose, index, size) = if player.dead_timer > 0.0 || !player.on_ground {
+            (ContraPlayerPose::Flip, 3, Vec2::splat(PLAYER_H))
+        } else if player.prone {
+            (ContraPlayerPose::Prone, 2, Vec2::new(33.0, PRONE_H * 2.1))
+        } else {
+            (
+                ContraPlayerPose::Stand,
+                usize::from(player.vel.x.abs() > 1.0 && (player.visual_t * 8.0) as usize % 2 == 1),
+                Vec2::splat(PLAYER_H + 2.0),
+            )
+        };
         player.pose = pose;
+        for child in children {
+            if let Ok(mut sprite) = visuals.get_mut(*child) {
+                sprite.rect = Some(frame(index, 4, 128));
+                sprite.custom_size = Some(size);
+                let alpha = if player.invincible > 0.0 {
+                    0.77 + 0.23 * (player.visual_t * 16.0).cos()
+                } else {
+                    1.0
+                };
+                sprite.color = Color::WHITE.with_alpha(alpha);
+            }
+        }
     }
 }
 
@@ -74,24 +87,6 @@ pub fn contra_turret_flash_update(mut turret_q: Query<(&ContraTurret, &mut Sprit
             Color::WHITE
         } else {
             COLOR_TURRET
-        };
-    }
-}
-
-pub fn contra_player_blink(
-    time: Res<Time>,
-    mut q: Query<(&ContraPlayer, &mut Visibility)>,
-) {
-    for (player, mut visibility) in &mut q {
-        let show = if player.invincible > 0.0 {
-            (time.elapsed_secs() * 24.0).sin() > 0.0
-        } else {
-            true
-        };
-        *visibility = if show {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
         };
     }
 }

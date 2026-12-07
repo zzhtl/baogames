@@ -40,7 +40,7 @@ pub fn contra_camera_follow(
     ctr.translation.y = 0.0;
     // HUD 挂在相机子节点上自动跟随，这里只需同步背景
     for mut btr in &mut bg_q {
-        btr.translation.x = ctr.translation.x;
+        btr.translation.x = ctr.translation.x + (0.5 - ctr.translation.x / stage.world_w) * 130.0;
         btr.translation.y = ctr.translation.y;
     }
 }

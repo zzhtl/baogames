@@ -39,18 +39,18 @@ pub fn tank_hud_update(
             TankHudKind::P2Lives => set_text(&mut text, &format!("×{}", stage.p2_lives.max(0))),
             TankHudKind::Base => {
                 let (value, next_color) = if !stage.base_alive {
-                    ("BASE LOST", Color::srgb(1.0, 0.22, 0.16))
+                    ("基地失守", Color::srgb(0.69, 0.15, 0.09))
                 } else if danger {
                     (
-                        "BASE !!",
+                        "保护基地！",
                         if danger_blink {
-                            Color::srgb(1.0, 0.28, 0.16)
+                            Color::srgb(0.68, 0.16, 0.09)
                         } else {
-                            Color::srgb(1.0, 0.86, 0.24)
+                            Color::srgb(0.62, 0.34, 0.05)
                         },
                     )
                 } else {
-                    ("BASE OK", Color::srgb(0.42, 0.86, 0.46))
+                    ("基地安全", crate::game::storybook::PINE)
                 };
                 set_text(&mut text, value);
                 color.0 = next_color;

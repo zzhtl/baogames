@@ -39,20 +39,8 @@ pub struct MarioPlayer {
     pub fire_cd: f32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum MarioLimb {
-    Body,
-    LeftFoot,
-    RightFoot,
-    LeftHand,
-    RightHand,
-}
-
 #[derive(Component)]
-pub struct MarioVisual {
-    pub base: Vec3,
-    pub limb: MarioLimb,
-}
+pub struct MarioVisual;
 
 #[derive(Component)]
 pub struct MarioBackground;
@@ -140,9 +128,6 @@ pub struct Koopa {
 }
 
 #[derive(Component)]
-pub struct KoopaVisual;
-
-#[derive(Component)]
 pub struct MovingPlatform {
     pub vertical: bool,
     pub center: Vec2,
@@ -189,9 +174,6 @@ pub struct Goomba {
     pub squashed: f32,
     pub dead: bool,
 }
-
-#[derive(Component)]
-pub struct GoombaVisual;
 
 #[derive(Component)]
 pub struct CoinPopup {

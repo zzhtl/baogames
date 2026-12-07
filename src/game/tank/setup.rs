@@ -2,12 +2,12 @@ use bevy::prelude::*;
 use rand::prelude::*;
 use std::time::Duration;
 
-use crate::common::constants::{FONT_BODY, FONT_TITLE};
-use crate::common::render::{UiFont, attach_sprite_parts, rect, text};
+use crate::common::render::{UiFont, attach_sprite_parts, text};
+use crate::common::settings::{InputAction, PlayerBindings};
+use crate::game::hud::{hud_text, hud_text_anchored};
+use crate::game::model::{Collider, GameEntity, GameKind, Lifetime, Velocity};
+use crate::game::storybook::{self, StoryArt, TileArt, collection::CollectionArt};
 use bevy::sprite::Anchor;
-use crate::common::px::px;
-use crate::game::hud::{hud_panel, hud_text, hud_text_anchored};
-use crate::game::model::{Collider, GameEntity, Lifetime, Velocity};
 
 use super::components::*;
 use super::constants::*;
@@ -15,17 +15,24 @@ use super::geometry::{subtile_center, tile_center};
 use super::palette::COLOR_BASE;
 use super::resources::{TankControls, TankStage};
 use super::sprites::{
-    BASE_EAGLE, BRICK_SUBTILE, BUSH_TILE, ICE_TILE, PU_CLOCK, PU_GRENADE, PU_HELMET, PU_SHOVEL,
-    PU_STAR, PU_TANK, STEEL_TILE, TANK_ENEMY_ARMOR, TANK_ENEMY_BASIC, TANK_ENEMY_FAST,
-    TANK_ENEMY_POWER, TANK_P1, TANK_P2, WATER_TILE,
+    BASE_EAGLE, ICE_TILE, PU_CLOCK, PU_GRENADE, PU_HELMET, PU_SHOVEL, PU_STAR, PU_TANK, STEEL_TILE,
+    WATER_TILE,
 };
 
-pub fn setup_stage(commands: &mut Commands, font: &UiFont, hud_root: Entity, level: u8) {
+pub fn setup_stage(
+    commands: &mut Commands,
+    font: &UiFont,
+    art: &StoryArt,
+    hud_root: Entity,
+    level: u8,
+    bindings: &PlayerBindings,
+) {
     commands.insert_resource(TankControls::default());
-    spawn_play_field(commands);
-    spawn_map(commands, level);
-    spawn_hud(commands, font, hud_root, level);
-    spawn_mode_select_ui(commands, font);
+    spawn_play_field(commands, art);
+    spawn_map(commands, art, level);
+    spawn_hud(commands, font, art, hud_root, level);
+    spawn_mode_select_ui(commands, font, art, bindings);
+    art.arcade_controls(commands, font, hud_root, bindings, "守住鹰徽基地");
 
     commands.insert_resource(TankStage {
         remaining_to_spawn: STAGE_TOTAL_ENEMIES,
@@ -44,35 +51,65 @@ pub fn setup_stage(commands: &mut Commands, font: &UiFont, hud_root: Entity, lev
     });
 }
 
-fn spawn_mode_select_ui(commands: &mut Commands, font: &UiFont) {
-    let cx = PLAY_OFFSET_X;
-    let cy = PLAY_OFFSET_Y;
-    // 半透明黑底覆盖游戏区，避免地形分散注意力
+fn spawn_mode_select_ui(
+    commands: &mut Commands,
+    font: &UiFont,
+    art: &StoryArt,
+    bindings: &PlayerBindings,
+) {
+    let center = Vec2::new(PLAY_OFFSET_X, PLAY_OFFSET_Y);
     commands.spawn((
-        Sprite::from_color(Color::srgb(0.02, 0.03, 0.05), Vec2::splat(PLAY_SIZE)),
-        // z 必须低于 Z_TEXT(10)：原来是 50，遮罩盖在自己的文字上面，
-        // 于是标题只剩 6% 不透明度，砖墙花纹反倒透出来。
-        Transform::from_translation(Vec3::new(cx, cy, 8.0)),
+        art.rounded(Vec2::splat(PLAY_SIZE), Color::srgba(0.06, 0.16, 0.15, 0.72)),
+        Transform::from_translation(center.extend(5.0)),
         ModeSelectUi,
         GameEntity,
     ));
-    let opt = |commands: &mut Commands, dy: f32, label: &str, color: Color| {
-        text(commands, font, label, Vec2::new(cx, cy + px(dy)), FONT_BODY, color, ModeSelectUi)
-            .insert(GameEntity);
-    };
+    commands.spawn((
+        art.rounded(Vec2::new(320.0, 235.0), storybook::CREAM),
+        Transform::from_translation(center.extend(5.2)),
+        ModeSelectUi,
+        GameEntity,
+    ));
+    if let Some(icon) = art.cover(GameKind::Tank, 82.0) {
+        commands.spawn((
+            icon,
+            Transform::from_translation((center + Vec2::Y * 62.0).extend(6.0)),
+            ModeSelectUi,
+            GameEntity,
+        ));
+    }
     text(
         commands,
         font,
         "选择模式",
-        Vec2::new(cx, cy + px(26.0)),
-        FONT_TITLE,
-        Color::srgb(1.0, 0.92, 0.5),
+        center + Vec2::Y * 5.0,
+        25.0,
+        storybook::INK,
         ModeSelectUi,
     )
     .insert(GameEntity);
-    opt(commands, 4.0, "动作一  单人模式", Color::srgb(0.90, 0.82, 0.40));
-    opt(commands, -10.0, "动作二  双人模式", Color::srgb(0.50, 0.74, 0.98));
-    opt(commands, -30.0, "按键可在设置中重映射", Color::srgb(0.62, 0.70, 0.80));
+    for (action, y, label) in [
+        (InputAction::Primary, -36.0, "单人出发"),
+        (InputAction::Secondary, -77.0, "双人合作"),
+    ] {
+        let pos = center + Vec2::Y * y;
+        commands.spawn((
+            art.rounded(Vec2::new(218.0, 33.0), storybook::PINE),
+            Transform::from_translation(pos.extend(5.5)),
+            ModeSelectUi,
+            GameEntity,
+        ));
+        text(
+            commands,
+            font,
+            &format!("{}   {label}", bindings.binding(action).keyboard.label()),
+            pos,
+            18.0,
+            storybook::CREAM,
+            ModeSelectUi,
+        )
+        .insert(GameEntity);
+    }
 }
 
 pub fn spawn_initial_players_for_mode(commands: &mut Commands, two_player: bool) {
@@ -84,60 +121,44 @@ pub fn spawn_initial_players_for_mode(commands: &mut Commands, two_player: bool)
     }
 }
 
-fn spawn_play_field(commands: &mut Commands) {
-    // 黑色游戏底
-    rect(
+fn spawn_play_field(commands: &mut Commands, art: &StoryArt) {
+    let center = Vec2::new(PLAY_OFFSET_X, PLAY_OFFSET_Y);
+    art.plaque(
         commands,
-        Vec2::new(PLAY_OFFSET_X, PLAY_OFFSET_Y),
-        Vec2::splat(PLAY_SIZE),
-        Color::srgb(0.0, 0.0, 0.0),
-        GameEntity,
+        center,
+        Vec2::splat(PLAY_SIZE + 10.0),
+        Color::srgb(0.24, 0.36, 0.26),
+        storybook::EDGE,
+        -1.4,
     );
-    // 灰色外框
-    let frame_thickness = 6.0;
-    let outer = PLAY_SIZE + frame_thickness * 2.0;
-    let frame_color = Color::srgb(0.45, 0.45, 0.5);
-    rect(
-        commands,
-        Vec2::new(PLAY_OFFSET_X, PLAY_OFFSET_Y + PLAY_SIZE * 0.5 + frame_thickness * 0.5),
-        Vec2::new(outer, frame_thickness),
-        frame_color,
-        GameEntity,
-    );
-    rect(
-        commands,
-        Vec2::new(PLAY_OFFSET_X, PLAY_OFFSET_Y - PLAY_SIZE * 0.5 - frame_thickness * 0.5),
-        Vec2::new(outer, frame_thickness),
-        frame_color,
-        GameEntity,
-    );
-    rect(
-        commands,
-        Vec2::new(PLAY_OFFSET_X - PLAY_SIZE * 0.5 - frame_thickness * 0.5, PLAY_OFFSET_Y),
-        Vec2::new(frame_thickness, PLAY_SIZE),
-        frame_color,
-        GameEntity,
-    );
-    rect(
-        commands,
-        Vec2::new(PLAY_OFFSET_X + PLAY_SIZE * 0.5 + frame_thickness * 0.5, PLAY_OFFSET_Y),
-        Vec2::new(frame_thickness, PLAY_SIZE),
-        frame_color,
-        GameEntity,
-    );
+    for row in 0..MAP_TILES_PER_SIDE {
+        for col in 0..MAP_TILES_PER_SIDE {
+            let mut field = StoryArt::picture(&art.floor, Vec2::splat(TILE));
+            field.color = if (row + col) % 2 == 0 {
+                Color::srgb(0.78, 0.87, 0.75)
+            } else {
+                Color::srgb(0.73, 0.84, 0.70)
+            };
+            commands.spawn((
+                field,
+                Transform::from_translation(tile_center(col, row).extend(-0.6)),
+                GameEntity,
+            ));
+        }
+    }
 }
 
-fn spawn_map(commands: &mut Commands, level: u8) {
+fn spawn_map(commands: &mut Commands, art: &StoryArt, level: u8) {
     let map = &STAGE_MAPS[(level.max(1) as usize - 1) % STAGE_MAPS.len()];
     for (row, line) in map.iter().enumerate() {
         for (col, ch) in line.chars().enumerate() {
             let row = row as i32;
             let col = col as i32;
             match ch {
-                'b' => spawn_brick_tile(commands, col, row),
+                'b' => spawn_brick_tile(commands, art, col, row),
                 's' => spawn_steel(commands, col, row),
                 'w' => spawn_water(commands, col, row),
-                'g' => spawn_bush(commands, col, row),
+                'g' => spawn_bush(commands, art, col, row),
                 'i' => spawn_ice(commands, col, row),
                 'E' => spawn_base(commands, col, row),
                 _ => {}
@@ -146,86 +167,88 @@ fn spawn_map(commands: &mut Commands, level: u8) {
     }
 }
 
-fn spawn_hud(commands: &mut Commands, font: &UiFont, hud_root: Entity, level: u8) {
-    // 右侧信息栏：标签左对齐、数值右对齐，全部落在画布像素网格上。
-    // 原来是「标签一行、数值另起一行」的双行块，字号放大到原生 12px 后会互相压住。
-    const LEFT: f32 = 36.0;
-    const RIGHT: f32 = 114.0;
-    hud_panel(
+fn spawn_hud(commands: &mut Commands, font: &UiFont, art: &StoryArt, root: Entity, level: u8) {
+    art.arcade_panel(commands, font, root, GameKind::Tank);
+    for (i, (name, value, kind)) in [
+        ("关卡", level.to_string(), TankHudKind::Stage),
+        ("还有对手", "20".into(), TankHudKind::Enemies),
+        ("P1 爱心", "×2".into(), TankHudKind::P1Lives),
+        ("P2 爱心", "×2".into(), TankHudKind::P2Lives),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let y = 150.0 - i as f32 * 38.0;
+        let label = hud_text_anchored(
+            commands,
+            font,
+            root,
+            name,
+            Vec2::new(145.0, y),
+            18.0,
+            storybook::MUTED,
+            Anchor::CENTER_LEFT,
+            (),
+        );
+        let number = hud_text_anchored(
+            commands,
+            font,
+            root,
+            &value,
+            Vec2::new(325.0, y),
+            22.0,
+            storybook::INK,
+            Anchor::CENTER_RIGHT,
+            TankHud { kind },
+        );
+        if i == 3 {
+            commands.entity(label).insert(P2Hud);
+            commands.entity(number).insert(P2Hud);
+        }
+    }
+    hud_text(
         commands,
-        hud_root,
-        Vec2::new(px(75.0), px(14.0)),
-        Vec2::new(px(84.0), px(104.0)),
-        Color::srgb(0.05, 0.09, 0.06),
-        Color::srgb(0.30, 0.52, 0.32),
+        font,
+        root,
+        "基地安全",
+        Vec2::new(236.0, -25.0),
+        20.0,
+        storybook::PINE,
+        TankHud {
+            kind: TankHudKind::Base,
+        },
     );
     hud_text(
-        commands, font, hud_root, "坦克大战",
-        Vec2::new(px(75.0), px(56.0)), FONT_BODY, Color::srgb(0.62, 0.90, 0.66), (),
-    );
-
-    let row = |commands: &mut Commands, y: f32, label: &str, value: &str,
-                   color: Color, extra: TankHud| {
-        hud_text_anchored(
-            commands, font, hud_root, label, Vec2::new(px(LEFT), px(y)),
-            FONT_BODY, Color::srgb(0.60, 0.68, 0.62), Anchor::CENTER_LEFT, (),
-        );
-        hud_text_anchored(
-            commands, font, hud_root, value, Vec2::new(px(RIGHT), px(y)),
-            FONT_BODY, color, Anchor::CENTER_RIGHT, extra,
-        );
-    };
-    row(commands, 40.0, "关卡", &level.to_string(), Color::srgb(1.0, 0.85, 0.3),
-        TankHud { kind: TankHudKind::Stage });
-    row(commands, 26.0, "剩余", "20", Color::srgb(0.95, 0.6, 0.4),
-        TankHud { kind: TankHudKind::Enemies });
-    row(commands, 12.0, "P1", "×2", Color::srgb(0.85, 0.78, 0.36),
-        TankHud { kind: TankHudKind::P1Lives });
-
-    // P2 那行要能整行隐藏，所以标签也挂 P2Hud
-    hud_text_anchored(
-        commands, font, hud_root, "P2", Vec2::new(px(LEFT), px(-2.0)),
-        FONT_BODY, Color::srgb(0.60, 0.68, 0.62), Anchor::CENTER_LEFT, P2Hud,
-    );
-    hud_text_anchored(
-        commands, font, hud_root, "×2", Vec2::new(px(RIGHT), px(-2.0)),
-        FONT_BODY, Color::srgb(0.46, 0.7, 0.95), Anchor::CENTER_RIGHT,
-        (TankHud { kind: TankHudKind::P2Lives }, P2Hud),
-    );
-
-    hud_text(
-        commands, font, hud_root, "BASE OK",
-        Vec2::new(px(75.0), px(-22.0)), FONT_BODY, Color::srgb(0.42, 0.86, 0.46),
-        TankHud { kind: TankHudKind::Base },
-    );
-    hud_text(
-        commands, font, hud_root, "",
-        Vec2::new(px(75.0), px(-36.0)), FONT_BODY, Color::srgb(0.72, 0.60, 1.0),
-        TankHud { kind: TankHudKind::Freeze },
+        commands,
+        font,
+        root,
+        "",
+        Vec2::new(236.0, -62.0),
+        16.0,
+        storybook::MUTED,
+        TankHud {
+            kind: TankHudKind::Freeze,
+        },
     );
 }
 
-
 // ========== 地形 ==========
-fn spawn_brick_tile(commands: &mut Commands, col: i32, row: i32) {
+fn spawn_brick_tile(commands: &mut Commands, art: &StoryArt, col: i32, row: i32) {
     // 一个全块拆成 2x2 个子格
     let sx0 = col * 2;
     let sy0 = row * 2;
     for dy in 0..2 {
         for dx in 0..2 {
             let pos = subtile_center(sx0 + dx, sy0 + dy);
-            let parent = commands
-                .spawn((
-                    Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.0), Vec2::splat(SUBTILE)),
-                    Transform::from_translation(pos.extend(Z_TILE)),
-                    BrickFC,
-                    Collider {
-                        size: Vec2::splat(SUBTILE),
-                    },
-                    GameEntity,
-                ))
-                .id();
-            attach_sprite_parts(commands, parent, &BRICK_SUBTILE, GameEntity);
+            commands.spawn((
+                art.tile(TileArt::Brick, SUBTILE + 0.4),
+                Transform::from_translation(pos.extend(Z_TILE)),
+                BrickFC,
+                Collider {
+                    size: Vec2::splat(SUBTILE),
+                },
+                GameEntity,
+            ));
         }
     }
 }
@@ -262,17 +285,13 @@ fn spawn_water(commands: &mut Commands, col: i32, row: i32) {
     attach_sprite_parts(commands, parent, &WATER_TILE, GameEntity);
 }
 
-fn spawn_bush(commands: &mut Commands, col: i32, row: i32) {
-    let pos = tile_center(col, row);
-    let parent = commands
-        .spawn((
-            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.0), Vec2::splat(32.0)),
-            Transform::from_translation(pos.extend(Z_BUSH)),
-            BushFC,
-            GameEntity,
-        ))
-        .id();
-    attach_sprite_parts(commands, parent, &BUSH_TILE, GameEntity);
+fn spawn_bush(commands: &mut Commands, art: &StoryArt, col: i32, row: i32) {
+    commands.spawn((
+        art.tile(TileArt::Hedge, TILE),
+        Transform::from_translation(tile_center(col, row).extend(Z_BUSH)),
+        BushFC,
+        GameEntity,
+    ));
 }
 
 fn spawn_ice(commands: &mut Commands, col: i32, row: i32) {
@@ -328,10 +347,10 @@ pub fn spawn_destroyed_base(commands: &mut Commands, pos: Vec2) {
 // ========== 坦克与特效 ==========
 
 pub fn spawn_player_tank(commands: &mut Commands, id: usize, pos: Vec2) {
-    let def = if id == 0 { &TANK_P1 } else { &TANK_P2 };
+    let frame = usize::from(id != 0);
     let parent = commands
         .spawn((
-            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.0), Vec2::splat(TANK_SIZE)),
+            CollectionArt::vehicle(frame, Vec2::splat(TANK_SIZE + 1.0)),
             Transform::from_translation(pos.extend(Z_TANK)),
             GameEntity,
             TankFC {
@@ -356,63 +375,49 @@ pub fn spawn_player_tank(commands: &mut Commands, id: usize, pos: Vec2) {
             },
         ))
         .id();
-    attach_sprite_parts(commands, parent, def, GameEntity);
     spawn_shield_visual(commands, parent);
 }
 
 pub fn spawn_enemy_tank(commands: &mut Commands, pos: Vec2, kind: EnemyTankKind) {
     // 按兵种配精灵 + (速度, 子弹速度, 血量)
-    let (def, speed, bullet_speed, hp) = match kind {
-        EnemyTankKind::Basic => (&TANK_ENEMY_BASIC, ENEMY_SPEED_BASE, ENEMY_BULLET_SPEED, 1),
-        EnemyTankKind::Fast => (&TANK_ENEMY_FAST, ENEMY_SPEED_BASE * 1.8, ENEMY_BULLET_SPEED, 1),
-        EnemyTankKind::Power => (
-            &TANK_ENEMY_POWER,
-            ENEMY_SPEED_BASE,
-            ENEMY_BULLET_SPEED * 1.6,
-            1,
-        ),
-        EnemyTankKind::Armor => (
-            &TANK_ENEMY_ARMOR,
-            ENEMY_SPEED_BASE * 0.85,
-            ENEMY_BULLET_SPEED,
-            3,
-        ),
+    let (frame, speed, bullet_speed, hp) = match kind {
+        EnemyTankKind::Basic => (2, ENEMY_SPEED_BASE, ENEMY_BULLET_SPEED, 1),
+        EnemyTankKind::Fast => (3, ENEMY_SPEED_BASE * 1.8, ENEMY_BULLET_SPEED, 1),
+        EnemyTankKind::Power => (4, ENEMY_SPEED_BASE, ENEMY_BULLET_SPEED * 1.6, 1),
+        EnemyTankKind::Armor => (5, ENEMY_SPEED_BASE * 0.85, ENEMY_BULLET_SPEED, 3),
     };
-    let parent = commands
-        .spawn((
-            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.0), Vec2::splat(TANK_SIZE)),
-            Transform {
-                translation: pos.extend(Z_TANK),
-                rotation: Quat::from_rotation_z(TankDir::Down.rotation()),
-                ..default()
-            },
-            GameEntity,
-            TankFC {
-                side: TankSide::Enemy,
-                speed,
-                fire_cd: ENEMY_FIRE_CD,
-                fire_cd_left: rand::thread_rng().gen_range(0.4..1.2),
-                bullet_speed,
-                max_bullets: 1,
-                bullets_alive: 0,
-                hp,
-                shield_left: 0.0,
-                coast_left: 0.0,
-                hit_t: 0.0,
-                motion_t: 0.0,
-                moving: false,
-            },
-            TankDir::Down,
-            EnemyTankFC {
-                turn_timer: 0.0,
-                kind,
-            },
-            Collider {
-                size: Vec2::splat(TANK_SIZE - 2.0),
-            },
-        ))
-        .id();
-    attach_sprite_parts(commands, parent, def, GameEntity);
+    commands.spawn((
+        CollectionArt::vehicle(frame, Vec2::splat(TANK_SIZE + 1.0)),
+        Transform {
+            translation: pos.extend(Z_TANK),
+            rotation: Quat::from_rotation_z(TankDir::Down.rotation()),
+            ..default()
+        },
+        GameEntity,
+        TankFC {
+            side: TankSide::Enemy,
+            speed,
+            fire_cd: ENEMY_FIRE_CD,
+            fire_cd_left: rand::thread_rng().gen_range(0.4..1.2),
+            bullet_speed,
+            max_bullets: 1,
+            bullets_alive: 0,
+            hp,
+            shield_left: 0.0,
+            coast_left: 0.0,
+            hit_t: 0.0,
+            motion_t: 0.0,
+            moving: false,
+        },
+        TankDir::Down,
+        EnemyTankFC {
+            turn_timer: 0.0,
+            kind,
+        },
+        Collider {
+            size: Vec2::splat(TANK_SIZE - 2.0),
+        },
+    ));
 }
 
 fn spawn_shield_visual(commands: &mut Commands, owner: Entity) {

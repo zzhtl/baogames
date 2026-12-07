@@ -60,7 +60,6 @@ pub const INVINCIBLE_TIME: f32 = 1.6;
 pub const ENEMY_DESPAWN_BACK: f32 = 200.0;
 
 pub const Z_BG: f32 = -8.0;
-pub const Z_BG2: f32 = -6.0;
 pub const Z_TILE: f32 = 0.4;
 pub const Z_PLATFORM: f32 = 0.45;
 pub const Z_BOSS: f32 = 0.6;

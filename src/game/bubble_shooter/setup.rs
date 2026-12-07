@@ -1,12 +1,11 @@
 use bevy::prelude::*;
 use rand::prelude::*;
 
-use crate::common::constants::{FONT_BODY};
-use crate::common::render::{UiFont, panel, rect, text};
-use bevy::sprite::Anchor;
 use crate::common::px::px;
-use crate::game::hud::{hud_panel, hud_text, hud_text_anchored};
-use crate::game::model::GameEntity;
+use crate::common::render::{UiFont, rect, text};
+use crate::game::hud::hud_text;
+use crate::game::model::{GameEntity, GameKind};
+use crate::game::storybook::{self, StoryArt};
 
 use super::components::*;
 use super::constants::*;
@@ -17,12 +16,12 @@ pub fn setup_stage(
     commands: &mut Commands,
     assets: &BubbleAssets,
     font: &UiFont,
+    art: &StoryArt,
     hud_root: Entity,
     level: u8,
 ) {
     commands.insert_resource(BubbleControls::default());
-    paint_field(commands);
-    paint_frame(commands);
+    paint_field(commands, art);
 
     let li = level_idx(level);
     let colors_count = COLORS_BY_LEVEL[li];
@@ -46,15 +45,15 @@ pub fn setup_stage(
         }
     }
 
-    paint_cannon(commands);
+    paint_cannon(commands, art);
 
     let current = rng.gen_range(0..colors_count);
     let next = rng.gen_range(0..colors_count);
 
     spawn_loaded_bubble(commands, assets, current, 0.0);
-    spawn_next_preview(commands, assets, font, next);
+    spawn_next_preview(commands, assets, font, art, next);
     spawn_aim_dots(commands, assets, current);
-    spawn_hud(commands, font, hud_root);
+    spawn_hud(commands, font, art, hud_root);
 
     commands.insert_resource(BubbleStage {
         grid,
@@ -74,31 +73,27 @@ pub fn setup_stage(
     });
 }
 
-fn paint_field(commands: &mut Commands) {
-    // 主背景：柔和的奶油糖果色
-    rect(
+fn paint_field(commands: &mut Commands, art: &StoryArt) {
+    let center = Vec2::new(PLAY_OFFSET_X, 0.0);
+    let size = Vec2::new(PLAY_W, PLAY_H);
+    art.plaque(
         commands,
-        Vec2::new(PLAY_OFFSET_X, 0.0),
-        Vec2::new(PLAY_W, PLAY_H),
-        Color::srgb(0.98, 0.94, 0.88),
-        GameEntity,
+        center,
+        size + Vec2::splat(7.0),
+        storybook::PINE,
+        storybook::EDGE,
+        -1.5,
     );
-    // 顶部装饰条
-    rect(
-        commands,
-        Vec2::new(PLAY_OFFSET_X, PLAY_TOP - 36.0),
-        Vec2::new(PLAY_W, 72.0),
-        Color::srgb(0.85, 0.92, 1.0),
+    let field = Sprite {
+        rect: Some(Rect::new(282.0, 0.0, 946.0, 720.0)),
+        color: Color::srgb(0.80, 0.92, 0.94),
+        ..StoryArt::picture(&art.collection.lagoon, size)
+    };
+    commands.spawn((
+        field,
+        Transform::from_translation(center.extend(-0.9)),
         GameEntity,
-    );
-    // 底部装饰条（草地色，让画面活泼一点）
-    rect(
-        commands,
-        Vec2::new(PLAY_OFFSET_X, PLAY_BOTTOM + 36.0),
-        Vec2::new(PLAY_W, 72.0),
-        Color::srgb(0.78, 0.92, 0.78),
-        GameEntity,
-    );
+    ));
     // 顶部"天花板"：更柔的棕红
     rect(
         commands,
@@ -122,59 +117,22 @@ fn paint_field(commands: &mut Commands) {
     }
 }
 
-fn paint_frame(commands: &mut Commands) {
-    let frame_thickness = 8.0;
-    let outer_w = PLAY_W + frame_thickness * 2.0;
-    let outer_h = PLAY_H + frame_thickness * 2.0;
-    let frame_color = Color::srgb(0.96, 0.66, 0.84);
-    for (pos, size) in [
-        (
-            Vec2::new(PLAY_OFFSET_X, PLAY_TOP + frame_thickness * 0.5),
-            Vec2::new(outer_w, frame_thickness),
-        ),
-        (
-            Vec2::new(PLAY_OFFSET_X, PLAY_BOTTOM - frame_thickness * 0.5),
-            Vec2::new(outer_w, frame_thickness),
-        ),
-        (
-            Vec2::new(PLAY_LEFT - frame_thickness * 0.5, 0.0),
-            Vec2::new(frame_thickness, outer_h),
-        ),
-        (
-            Vec2::new(PLAY_RIGHT + frame_thickness * 0.5, 0.0),
-            Vec2::new(frame_thickness, outer_h),
-        ),
+fn paint_cannon(commands: &mut Commands, art: &StoryArt) {
+    for (y, size, color) in [
+        (-19.0, Vec2::new(79.0, 15.0), storybook::EDGE),
+        (-16.0, Vec2::new(76.0, 13.0), storybook::HONEY),
+        (-6.0, Vec2::new(47.0, 23.0), storybook::PINE),
     ] {
         commands.spawn((
-            Sprite::from_color(frame_color, size),
-            Transform::from_translation(pos.extend(Z_FRAME)),
+            art.rounded(size, color),
+            Transform::from_xyz(CANNON_X, CANNON_Y + y, 0.5),
             GameEntity,
         ));
     }
-}
-
-fn paint_cannon(commands: &mut Commands) {
-    let put = |commands: &mut Commands, x: f32, y: f32, w: f32, h: f32, c: Color| {
-        rect(commands, Vec2::new(x, y), Vec2::new(w, h), c, GameEntity);
-    };
-    // 底座圆台：暗边 + 主体 + 顶高光
-    put(commands, CANNON_X, CANNON_Y - 22.0, 80.0, 18.0, Color::srgb(0.40, 0.25, 0.56));
-    put(commands, CANNON_X, CANNON_Y - 21.0, 72.0, 13.0, Color::srgb(0.62, 0.42, 0.82));
-    put(commands, CANNON_X, CANNON_Y - 18.0, 64.0, 4.0, Color::srgb(0.88, 0.74, 1.0));
-    // 两侧轮子（带轴心高光）
-    for sx in [-1.0_f32, 1.0] {
-        put(commands, CANNON_X + sx * 34.0, CANNON_Y - 12.0, 12.0, 16.0, Color::srgb(0.46, 0.30, 0.62));
-        put(commands, CANNON_X + sx * 34.0, CANNON_Y - 12.0, 5.0, 5.0, Color::srgb(0.86, 0.72, 1.0));
-    }
-    // 转盘（炮管枢轴）
-    put(commands, CANNON_X, CANNON_Y - 2.0, 34.0, 30.0, Color::srgb(0.50, 0.32, 0.68));
-    put(commands, CANNON_X, CANNON_Y - 2.0, 26.0, 24.0, Color::srgb(0.70, 0.52, 0.92));
-    put(commands, CANNON_X - 5.0, CANNON_Y + 2.0, 8.0, 8.0, Color::srgb(0.90, 0.80, 1.0));
-
     // 炮管 (旋转的)：枪管 + 高光 + 口环
     let barrel = commands
         .spawn((
-            Sprite::from_color(Color::srgb(0.70, 0.50, 0.90), Vec2::new(16.0, 46.0)),
+            Sprite::from_color(Color::srgb(0.23, 0.65, 0.64), Vec2::new(16.0, 46.0)),
             Transform {
                 translation: Vec3::new(CANNON_X, CANNON_Y + 22.0, Z_CANNON),
                 rotation: Quat::IDENTITY,
@@ -210,7 +168,7 @@ pub fn spawn_loaded_bubble(
     commands
         .spawn((
             Sprite {
-                image: assets.ball.clone(),
+                image: assets.stamped[current as usize].clone(),
                 color: palette(current),
                 custom_size: Some(Vec2::splat(BUBBLE_D - 4.0)),
                 ..default()
@@ -233,30 +191,37 @@ pub fn spawn_loaded_bubble(
         });
 }
 
-fn spawn_next_preview(commands: &mut Commands, assets: &BubbleAssets, font: &UiFont, next: u8) {
-    let preview_x = CANNON_X - 92.0;
-    let preview_y = CANNON_Y - 4.0;
-    panel(
+fn spawn_next_preview(
+    commands: &mut Commands,
+    assets: &BubbleAssets,
+    font: &UiFont,
+    art: &StoryArt,
+    next: u8,
+) {
+    let preview_x = 236.0;
+    let preview_y = -165.0;
+    art.plaque(
         commands,
         Vec2::new(preview_x, preview_y),
-        Vec2::new(56.0, 56.0),
-        Color::srgb(0.99, 0.92, 0.78),
-        Color::srgb(0.96, 0.66, 0.84),
-        GameEntity,
+        Vec2::new(147.0, 90.0),
+        storybook::CREAM,
+        storybook::EDGE,
+        0.0,
     );
     text(
         commands,
         font,
-        "下一",
-        Vec2::new(preview_x, preview_y + 38.0),
-        12.0,
-        Color::srgb(0.6, 0.32, 0.5),
+        "下一颗",
+        Vec2::new(preview_x, preview_y + 24.0),
+        16.0,
+        storybook::MUTED,
         GameEntity,
     );
+    let preview_y = preview_y - 11.0;
     commands
         .spawn((
             Sprite {
-                image: assets.ball.clone(),
+                image: assets.stamped[next as usize].clone(),
                 color: palette(next),
                 custom_size: Some(Vec2::splat(BUBBLE_D - 6.0)),
                 ..default()
@@ -294,7 +259,7 @@ fn spawn_aim_dots(commands: &mut Commands, assets: &BubbleAssets, current: u8) {
     }
     commands.spawn((
         Sprite {
-            image: assets.ball.clone(),
+            image: assets.stamped[current as usize].clone(),
             color: palette(current).with_alpha(0.34),
             custom_size: Some(Vec2::splat(BUBBLE_D - 3.0)),
             ..default()
@@ -306,29 +271,30 @@ fn spawn_aim_dots(commands: &mut Commands, assets: &BubbleAssets, current: u8) {
     ));
 }
 
-fn spawn_hud(commands: &mut Commands, font: &UiFont, hud_root: Entity) {
-    hud_panel(
+fn spawn_hud(commands: &mut Commands, font: &UiFont, art: &StoryArt, root: Entity) {
+    art.arcade_panel(commands, font, root, GameKind::BubbleBobble);
+    for (i, (label, marker)) in [
+        ("得分", BubbleHud::Score),
+        ("纪录", BubbleHud::Record),
+        ("关卡", BubbleHud::Level),
+        ("剩余", BubbleHud::Left),
+        ("连消", BubbleHud::Streak),
+        ("距离下移", BubbleHud::UntilDrop),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        art.arcade_row(commands, font, root, i, label, marker);
+    }
+    hud_text(
         commands,
-        hud_root,
-        Vec2::new(px(80.0), px(30.0)),
-        Vec2::new(px(76.0), px(112.0)),
-        Color::srgb(0.10, 0.07, 0.12),
-        Color::srgb(0.96, 0.66, 0.84),
-    );
-    hud_text(
-        commands, font, hud_root, "泡泡龙",
-        Vec2::new(px(80.0), px(78.0)), FONT_BODY, Color::srgb(0.98, 0.62, 0.82), (),
-    );
-    hud_text_anchored(
-        commands, font, hud_root, "",
-        Vec2::new(px(46.0), px(68.0)), FONT_BODY,
-        Color::srgb(0.92, 0.86, 0.96), Anchor::TOP_LEFT, BubbleHud,
-    );
-
-    hud_text(
-        commands, font, hud_root, "",
-        Vec2::new(PLAY_OFFSET_X, px(-62.0)), FONT_BODY,
-        Color::srgb(0.86, 0.32, 0.52), BubbleMessage,
+        font,
+        root,
+        "",
+        Vec2::new(PLAY_OFFSET_X, px(-58.0)),
+        17.0,
+        Color::WHITE,
+        BubbleMessage,
     );
 }
 
@@ -345,7 +311,7 @@ pub fn spawn_grid_bubble(
     commands
         .spawn((
             Sprite {
-                image: assets.ball.clone(),
+                image: assets.stamped[color_id as usize].clone(),
                 color: palette(color_id),
                 custom_size: Some(Vec2::splat(BUBBLE_D - 2.0)),
                 ..default()
@@ -381,7 +347,7 @@ pub fn spawn_flying_bubble(
     commands
         .spawn((
             Sprite {
-                image: assets.ball.clone(),
+                image: assets.stamped[color_id as usize].clone(),
                 color: palette(color_id),
                 custom_size: Some(Vec2::splat(BUBBLE_D - 4.0)),
                 ..default()

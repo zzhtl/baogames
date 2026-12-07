@@ -101,10 +101,15 @@ pub struct SpaceStar {
 }
 
 #[derive(Component)]
-pub struct SpaceFrame;
-
-#[derive(Component)]
-pub struct SpaceHud;
+pub enum SpaceHud {
+    Score,
+    Record,
+    Lives,
+    Power,
+    Rolls,
+    Wave,
+    Opponents,
+}
 
 #[derive(Component)]
 pub struct SpaceMessageText;

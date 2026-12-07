@@ -5,7 +5,7 @@ use crate::game::model::{GameKind, GameSession};
 use super::super::components::{AimDot, AimLanding, BubbleColor, palette};
 use super::super::constants::*;
 use super::super::grid::{aim_dir, cell_to_pos, cell_valid, snap_nearest_empty};
-use super::super::resources::BubbleStage;
+use super::super::resources::{BubbleAssets, BubbleStage};
 
 type LandingQuery<'w, 's> = Query<
     'w,
@@ -18,6 +18,7 @@ pub fn bubble_aim_dots_update(
     time: Res<Time>,
     session: Res<GameSession>,
     stage: Res<BubbleStage>,
+    assets: Res<BubbleAssets>,
     mut dots: Query<(&AimDot, &mut Transform, &mut Sprite), Without<AimLanding>>,
     mut landing: LandingQuery,
 ) {
@@ -122,7 +123,10 @@ pub fn bubble_aim_dots_update(
                 transform.translation.y = target.y;
                 let pulse = 0.92 + (time.elapsed_secs() * 7.0).sin() * 0.06;
                 transform.scale = Vec3::new(pulse, pulse, 1.0);
-                color.0 = stage.current;
+                if color.0 != stage.current {
+                    color.0 = stage.current;
+                    sprite.image = assets.stamped[stage.current as usize].clone();
+                }
                 sprite.color = palette(stage.current).with_alpha(0.32);
             }
             return;

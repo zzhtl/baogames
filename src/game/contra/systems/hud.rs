@@ -36,14 +36,14 @@ pub fn contra_hud_update(
     // 文本颜色在 spawn 时就固定了，这里只更新内容（set_text 值未变时零开销）
     for (mut t, hud) in &mut hud_text_q {
         match hud.kind {
-            ContraHudKind::Score => set_text(&mut t, &format!("1P-{:06}", session.score)),
-            ContraHudKind::TopScore => set_text(&mut t, &format!("TOP-{:06}", top_shown)),
+            ContraHudKind::Score => set_text(&mut t, &format!("得分 {}", session.score)),
+            ContraHudKind::TopScore => set_text(&mut t, &format!("纪录 {}", top_shown)),
             ContraHudKind::Lives => set_text(&mut t, &format!("x{}", session.lives.max(0))),
             ContraHudKind::WeaponLetter => set_text(&mut t, weapon.letter()),
-            ContraHudKind::World => set_text(&mut t, &format!("STAGE 1-{}", stage.level)),
+            ContraHudKind::World => set_text(&mut t, &format!("第 {} 关", stage.level)),
             ContraHudKind::BossHp => match boss_hp {
                 Some((hp, die_t)) if die_t <= 0.0 => {
-                    set_text(&mut t, &format!("CORE {:>2}", hp.max(0)));
+                    set_text(&mut t, &format!("核心 {:>2}", hp.max(0)));
                 }
                 _ => set_text(&mut t, ""),
             },

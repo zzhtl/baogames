@@ -65,7 +65,6 @@ pub const LEVEL_TIME: f32 = 300.0;
 pub const FALL_DEATH_Y: f32 = -ARENA_H * 0.5 - 80.0;
 
 pub const Z_BG_FAR: f32 = -8.0;
-pub const Z_BG_MID: f32 = -6.0;
 pub const Z_TILE: f32 = 0.4;
 pub const Z_PIPE: f32 = 0.5;
 pub const Z_DECOR: f32 = 0.8;

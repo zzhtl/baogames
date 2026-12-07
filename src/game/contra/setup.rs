@@ -4,6 +4,7 @@ use crate::common::constants::ARENA_H;
 use crate::common::render::UiFont;
 use crate::game::hud::hud_text;
 use crate::game::model::GameEntity;
+use crate::game::storybook::{self, StoryArt};
 
 use super::components::*;
 use super::constants::*;
@@ -11,32 +12,32 @@ use super::palette::*;
 use super::resources::*;
 use super::setup_actors::spawn_player;
 use super::setup_terrain::{
-    spawn_background, spawn_bridge, spawn_decor, spawn_ground_run, spawn_platform, spawn_water,
+    spawn_background, spawn_bridge, spawn_ground_run, spawn_platform, spawn_water,
 };
 
 pub fn setup_stage(
     commands: &mut Commands,
     font: &UiFont,
+    art: &StoryArt,
     hud_root: Entity,
     level: u8,
     top_score: u32,
 ) {
     commands.insert_resource(ContraControls::default());
-    spawn_background(commands, stage_sky(level));
-    spawn_decor(commands);
+    spawn_background(commands, art, level);
 
     // FC 1-1 地形：左侧起点水域 + 陆地段之间用可踏木桥连接
-    spawn_water(commands, 0.0, 110.0);
-    spawn_ground_run(commands, 110.0, 1100.0, GROUND_TOP);
-    spawn_bridge(commands, 1100.0, 1280.0);
-    spawn_ground_run(commands, 1280.0, 2280.0, GROUND_TOP);
-    spawn_bridge(commands, 2280.0, 2480.0);
-    spawn_ground_run(commands, 2480.0, 3700.0, GROUND_TOP);
-    spawn_ground_run(commands, 3700.0, WORLD_W, GROUND_TOP);
+    spawn_water(commands, art, 0.0, 110.0);
+    spawn_ground_run(commands, art, 110.0, 1100.0, GROUND_TOP);
+    spawn_bridge(commands, art, 1100.0, 1280.0);
+    spawn_ground_run(commands, art, 1280.0, 2280.0, GROUND_TOP);
+    spawn_bridge(commands, art, 2280.0, 2480.0);
+    spawn_ground_run(commands, art, 2480.0, 3700.0, GROUND_TOP);
+    spawn_ground_run(commands, art, 3700.0, WORLD_W, GROUND_TOP);
 
     // 高处岩石平台（布局见 constants::PLATFORMS，可达性有单测保证）
     for (x, top, w) in PLATFORMS {
-        spawn_platform(commands, Vec2::new(x, GROUND_TOP + top), w);
+        spawn_platform(commands, art, Vec2::new(x, GROUND_TOP + top), w);
     }
 
     // 玩家
@@ -46,7 +47,7 @@ pub fn setup_stage(
     let falcon_marks = build_falcon_marks();
     let spawn_marks = build_enemy_marks(level);
 
-    spawn_hud(commands, font, hud_root, level, top_score);
+    spawn_hud(commands, font, art, hud_root);
 
     let stage = ContraStage {
         level,
@@ -92,23 +93,6 @@ fn build_falcon_marks() -> Vec<FalconMark> {
             weapon: Weapon::L,
         },
     ]
-}
-
-/// 关卡天空主题色 [底, 中, 顶]：丛林夜 / 雪原冷调 / 要塞暗红，按关卡循环。
-fn stage_sky(level: u8) -> [Color; 3] {
-    match (level.max(1) - 1) % 3 {
-        0 => [COLOR_SKY, COLOR_SKY_MID, COLOR_SKY_HI],
-        1 => [
-            Color::srgb(0.10, 0.13, 0.20),
-            Color::srgb(0.18, 0.23, 0.33),
-            Color::srgb(0.30, 0.38, 0.50),
-        ],
-        _ => [
-            Color::srgb(0.10, 0.06, 0.07),
-            Color::srgb(0.18, 0.10, 0.11),
-            Color::srgb(0.30, 0.16, 0.15),
-        ],
-    }
 }
 
 /// Boss 血量随关卡线性增长。
@@ -204,41 +188,35 @@ fn build_enemy_marks_l1() -> Vec<EnemySpawnMark> {
     ]
 }
 
-fn spawn_hud(commands: &mut Commands, font: &UiFont, hud_root: Entity, level: u8, top_score: u32) {
-    let top_y = ARENA_H * 0.5 - 18.0;
-    let hud_width = 720.0;
-    // 顶部黑色通栏 + 分隔线
-    commands.spawn((
-        Sprite::from_color(Color::srgb(0.0, 0.0, 0.0), Vec2::new(hud_width, 36.0)),
-        Transform::from_translation(Vec3::new(0.0, top_y, 0.0)),
-        GameEntity,
-        ChildOf(hud_root),
-    ));
-    commands.spawn((
-        Sprite::from_color(Color::srgb(0.85, 0.85, 0.85), Vec2::new(hud_width, 1.0)),
-        Transform::from_translation(Vec3::new(0.0, top_y - 18.0, 0.05)),
-        GameEntity,
-        ChildOf(hud_root),
-    ));
-
+fn spawn_hud(commands: &mut Commands, font: &UiFont, art: &StoryArt, hud_root: Entity) {
+    let top_y = ARENA_H * 0.5 - 24.0;
+    let panel = art.plaque(
+        commands,
+        Vec2::new(0.0, top_y),
+        Vec2::new(682.0, 37.0),
+        storybook::PINE,
+        storybook::INK,
+        0.0,
+    );
+    commands.entity(panel).insert(ChildOf(hud_root));
     // 文本项：纪录 / 分数 / 关卡 / 命数 / BOSS 血量
     let texts: [(&str, Vec2, f32, Color, ContraHudKind); 5] = [
         (
-            "TOP-000000",
-            Vec2::new(-285.0, top_y),
+            "纪录 0",
+            Vec2::new(-273.0, top_y),
             18.0,
             Color::srgb(1.0, 1.0, 1.0),
             ContraHudKind::TopScore,
         ),
         (
-            "1P-000000",
-            Vec2::new(-155.0, top_y),
+            "得分 0",
+            Vec2::new(-139.0, top_y),
             18.0,
-            Color::srgb(1.0, 0.95, 0.30),
+            storybook::HONEY,
             ContraHudKind::Score,
         ),
         (
-            "STAGE 1-1",
+            "第 1 关",
             Vec2::new(0.0, top_y),
             18.0,
             Color::srgb(1.0, 1.0, 1.0),
@@ -262,7 +240,6 @@ fn spawn_hud(commands: &mut Commands, font: &UiFont, hud_root: Entity, level: u8
     for (value, pos, size, color, kind) in texts {
         hud_text(commands, font, hud_root, value, pos, size, color, ContraHud { kind });
     }
-    let _ = (level, top_score);
 
     let gauge_y = top_y - 29.0;
     commands.spawn((

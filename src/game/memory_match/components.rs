@@ -23,15 +23,15 @@ pub struct CardFlip {
     pub progress: f32,
 }
 
-/// 卡背组节点（紫色面板 + 问号），FaceDown 时可见。
+/// 卡背组节点（绿纸背面和枫叶），FaceDown 时可见。
 #[derive(Component)]
 pub struct CardBack;
 
-/// 卡面组节点（米白面板 + 字符），FaceUp 时可见。
+/// 卡面组节点（米白纸、插画和名称），FaceUp 时可见。
 #[derive(Component)]
 pub struct CardFace;
 
-/// 已配对卡面组节点（金色面板 + 字符），Matched 时可见。
+/// 已配对卡面组节点（浅绿纸、插画和配对勾），Matched 时可见。
 #[derive(Component)]
 pub struct CardFaceMatched;
 

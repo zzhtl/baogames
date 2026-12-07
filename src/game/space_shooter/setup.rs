@@ -2,29 +2,35 @@ use bevy::prelude::*;
 use rand::prelude::*;
 use std::time::Duration;
 
-use crate::common::constants::{FONT_BODY};
-use crate::common::render::{UiFont, attach_sprite_parts, rect};
-use crate::common::sprite_def::SpriteDef;
-use bevy::sprite::Anchor;
 use crate::common::px::{px, snap};
-use crate::game::hud::{hud_panel, hud_text, hud_text_anchored};
-use crate::game::model::{Collider, GameEntity, Lifetime};
+use crate::common::render::{UiFont, attach_sprite_parts, rect};
+use crate::game::hud::hud_text;
+use crate::game::model::{Collider, GameEntity, GameKind, Lifetime};
+use crate::game::storybook::{self, StoryArt, collection::CollectionArt};
 
 use super::components::*;
 use super::constants::*;
 use super::resources::{SpaceControls, SpaceState};
-use super::sprites::{
-    ENEMY_BOMBER, ENEMY_BOSS, ENEMY_CARRIER, ENEMY_SCOUT, ENEMY_SNIPER, POWERUP_P, SHIP_PLAYER,
-};
+use super::sprites::{POWERUP_P, SHIP_PLAYER};
 use super::waves::build_wave;
 
-pub fn setup_stage(commands: &mut Commands, font: &UiFont, hud_root: Entity, level: u8) {
+pub fn setup_stage(
+    commands: &mut Commands,
+    font: &UiFont,
+    art: &StoryArt,
+    hud_root: Entity,
+    level: u8,
+    bindings: &crate::common::settings::PlayerBindings,
+) {
     commands.insert_resource(SpaceControls::default());
-    paint_background(commands);
+    paint_background(commands, art);
     spawn_starfield(commands);
-    paint_frame(commands);
+
     spawn_player_ship(commands, Vec2::new(PLAYER_RESPAWN_X, PLAYER_RESPAWN_Y));
-    spawn_hud(commands, font, hud_root);
+    spawn_hud(commands, font, art, hud_root);
+    use crate::common::settings::InputAction;
+    let roll = bindings.binding(InputAction::Secondary).keyboard.label();
+    art.arcade_controls(commands, font, hud_root, bindings, &format!("{roll}　翻滚"));
 
     commands.insert_resource(SpaceState {
         power: 1,
@@ -42,19 +48,25 @@ pub fn setup_stage(commands: &mut Commands, font: &UiFont, hud_root: Entity, lev
     });
 }
 
-fn paint_background(commands: &mut Commands) {
-    // 层级必须夹在关卡底板(-10)和星空(-0.5)之间：
-    // 画在 z=0（rect 的默认层）会把整片星空盖掉，画在 -10 又会和关卡底板抢同一层。
-    let mut band = |y: f32, h: f32, color: Color, z: f32| {
-        commands.spawn((
-            Sprite::from_color(color, Vec2::new(PLAY_W, h)),
-            Transform::from_translation(Vec3::new(PLAY_OFFSET_X, y, z)),
-            GameEntity,
-        ));
-    };
-    band(0.0, PLAY_H, Color::srgb(0.02, 0.04, 0.09), Z_SPACE_BG);
-    band(PLAY_TOP - 40.0, 80.0, Color::srgb(0.04, 0.06, 0.13), Z_SPACE_BAND);
-    band(PLAY_BOTTOM + 40.0, 80.0, Color::srgb(0.04, 0.06, 0.13), Z_SPACE_BAND);
+fn paint_background(commands: &mut Commands, art: &StoryArt) {
+    let center = Vec2::new(PLAY_OFFSET_X, 0.0);
+    let size = Vec2::new(PLAY_W, PLAY_H);
+    art.plaque(
+        commands,
+        center,
+        size + Vec2::splat(7.0),
+        Color::srgb(0.25, 0.40, 0.58),
+        storybook::INK,
+        Z_SPACE_BG - 0.4,
+    );
+    let mut field = StoryArt::picture(&art.collection.cosmos, size);
+    field.rect = Some(Rect::new(0.0, 0.0, 640.0, 720.0));
+    field.color = Color::srgb(0.83, 0.86, 0.93);
+    commands.spawn((
+        field,
+        Transform::from_translation(center.extend(Z_SPACE_BG)),
+        GameEntity,
+    ));
 }
 
 fn spawn_starfield(commands: &mut Commands) {
@@ -84,88 +96,38 @@ fn spawn_starfield(commands: &mut Commands) {
     }
 }
 
-fn paint_frame(commands: &mut Commands) {
-    let frame_thickness = 6.0;
-    let outer_w = PLAY_W + frame_thickness * 2.0;
-    let outer_h = PLAY_H + frame_thickness * 2.0;
-    let color = Color::srgb(0.32, 0.38, 0.5);
-    rect(
-        commands,
-        Vec2::new(PLAY_OFFSET_X, PLAY_TOP + frame_thickness * 0.5),
-        Vec2::new(outer_w, frame_thickness),
-        color,
-        GameEntity,
-    )
-    .insert(SpaceFrame);
-    rect(
-        commands,
-        Vec2::new(PLAY_OFFSET_X, PLAY_BOTTOM - frame_thickness * 0.5),
-        Vec2::new(outer_w, frame_thickness),
-        color,
-        GameEntity,
-    )
-    .insert(SpaceFrame);
-    rect(
-        commands,
-        Vec2::new(PLAY_LEFT - frame_thickness * 0.5, 0.0),
-        Vec2::new(frame_thickness, outer_h),
-        color,
-        GameEntity,
-    )
-    .insert(SpaceFrame);
-    rect(
-        commands,
-        Vec2::new(PLAY_RIGHT + frame_thickness * 0.5, 0.0),
-        Vec2::new(frame_thickness, outer_h),
-        color,
-        GameEntity,
-    )
-    .insert(SpaceFrame);
-}
-
-fn spawn_hud(commands: &mut Commands, font: &UiFont, hud_root: Entity) {
-    // 右侧信息栏：从战场右边界排到画布右缘。原来面板只有 60 画布像素宽，
-    // 里面塞的却是「动作一射击 · 动作二翻滚」这种 144 像素的整句，必然出屏。
-    hud_panel(
-        commands,
-        hud_root,
-        Vec2::new(px(79.0), px(30.0)),
-        Vec2::new(px(78.0), px(112.0)),
-        Color::srgb(0.06, 0.08, 0.14),
-        Color::srgb(0.36, 0.48, 0.78),
-    );
-    hud_text(
-        commands, font, hud_root, "太空射击",
-        Vec2::new(px(79.0), px(78.0)), FONT_BODY, Color::srgb(0.78, 0.92, 1.0), (),
-    );
-    hud_text_anchored(
-        commands, font, hud_root, "",
-        Vec2::new(px(44.0), px(68.0)), FONT_BODY,
-        Color::srgb(0.86, 0.94, 1.0), Anchor::TOP_LEFT, SpaceHud,
-    );
-
-    // 战场中央的瞬时提示
-    hud_text(
-        commands, font, hud_root, "",
-        Vec2::new(PLAY_OFFSET_X, PLAY_TOP - px(20.0)), FONT_BODY,
-        Color::srgb(1.0, 0.92, 0.5), SpaceMessageText,
-    );
-}
-
-fn enemy_def(kind: EnemyKind) -> &'static SpriteDef {
-    match kind {
-        EnemyKind::Scout => &ENEMY_SCOUT,
-        EnemyKind::Sniper => &ENEMY_SNIPER,
-        EnemyKind::Bomber => &ENEMY_BOMBER,
-        EnemyKind::Carrier => &ENEMY_CARRIER,
-        EnemyKind::Boss => &ENEMY_BOSS,
+fn spawn_hud(commands: &mut Commands, font: &UiFont, art: &StoryArt, root: Entity) {
+    art.arcade_panel(commands, font, root, GameKind::SpaceShooter);
+    for (i, (label, marker)) in [
+        ("得分", SpaceHud::Score),
+        ("纪录", SpaceHud::Record),
+        ("爱心", SpaceHud::Lives),
+        ("火力", SpaceHud::Power),
+        ("可翻滚", SpaceHud::Rolls),
+        ("波次", SpaceHud::Wave),
+        ("对手", SpaceHud::Opponents),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        art.arcade_row(commands, font, root, i, label, marker);
     }
+    hud_text(
+        commands,
+        font,
+        root,
+        "",
+        Vec2::new(PLAY_OFFSET_X, PLAY_TOP - 42.0),
+        20.0,
+        storybook::CREAM,
+        SpaceMessageText,
+    );
 }
 
 pub fn spawn_player_ship(commands: &mut Commands, pos: Vec2) {
     let parent = commands
         .spawn((
-            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.0), SHIP_PLAYER.size),
+            CollectionArt::vehicle(6, Vec2::splat(SHIP_PLAYER.size.y + 3.0)),
             Transform::from_translation(pos.extend(Z_PLAYER)),
             GameEntity,
             SpaceShipPlayer {
@@ -181,7 +143,6 @@ pub fn spawn_player_ship(commands: &mut Commands, pos: Vec2) {
             },
         ))
         .id();
-    attach_sprite_parts(commands, parent, &SHIP_PLAYER, GameEntity);
     commands.spawn((
         Sprite::from_color(Color::srgb(0.35, 0.85, 1.0), Vec2::new(6.0, 11.0)),
         Transform::from_translation(Vec3::new(0.0, -19.0, -0.05)),
@@ -197,9 +158,18 @@ pub fn spawn_enemy(
     pos: Vec2,
     drops_power: bool,
 ) -> Entity {
-    let parent = commands
+    let frame = match kind {
+        EnemyKind::Scout => 7,
+        EnemyKind::Sniper => 8,
+        EnemyKind::Bomber => 9,
+        EnemyKind::Carrier => 10,
+        EnemyKind::Boss => 11,
+    };
+    let mut sprite = CollectionArt::vehicle(frame, kind.size());
+    sprite.flip_y = true;
+    commands
         .spawn((
-            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.0), kind.size()),
+            sprite,
             Transform::from_translation(pos.extend(Z_ENEMY)),
             GameEntity,
             SpaceEnemy {
@@ -212,11 +182,11 @@ pub fn spawn_enemy(
                 drops_power,
                 hit_flash_left: 0.0,
             },
-            Collider { size: kind.collider() },
+            Collider {
+                size: kind.collider(),
+            },
         ))
-        .id();
-    attach_sprite_parts(commands, parent, enemy_def(kind), GameEntity);
-    parent
+        .id()
 }
 
 pub fn spawn_bullet(
@@ -237,9 +207,7 @@ pub fn spawn_bullet(
             from_player,
             damage,
         },
-        Collider {
-            size: size * 0.85,
-        },
+        Collider { size: size * 0.85 },
     ));
 }
 
@@ -260,7 +228,9 @@ pub fn spawn_powerup(commands: &mut Commands, pos: Vec2) {
             Transform::from_translation(pos.extend(Z_POWERUP)),
             GameEntity,
             SpacePowerUp,
-            Collider { size: Vec2::splat(22.0) },
+            Collider {
+                size: Vec2::splat(22.0),
+            },
         ))
         .id();
     attach_sprite_parts(commands, parent, &POWERUP_P, GameEntity);
@@ -292,11 +262,7 @@ pub fn spawn_explosion(commands: &mut Commands, pos: Vec2, big: bool) {
         };
         commands.spawn((
             Sprite::from_color(
-                Color::srgb(
-                    1.0,
-                    rng.gen_range(0.55..0.92),
-                    rng.gen_range(0.18..0.45),
-                ),
+                Color::srgb(1.0, rng.gen_range(0.55..0.92), rng.gen_range(0.18..0.45)),
                 Vec2::splat(size),
             ),
             Transform::from_translation((pos + off).extend(Z_PARTICLE)),

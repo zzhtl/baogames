@@ -26,7 +26,6 @@ pub const POP_LIFETIME: f32 = 0.22;
 pub const SETTLE_LIFETIME: f32 = 0.12;
 pub const FALL_GRAVITY: f32 = -780.0;
 
-pub const Z_FRAME: f32 = 0.4;
 pub const Z_BUBBLE: f32 = 1.2;
 pub const Z_FLYING: f32 = 1.5;
 pub const Z_CANNON: f32 = 2.0;

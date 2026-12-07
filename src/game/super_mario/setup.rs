@@ -1,45 +1,39 @@
 use bevy::prelude::*;
 
-use crate::common::constants::{ARENA_H, ARENA_W, FONT_BODY};
+use crate::common::constants::{ARENA_H, ARENA_W};
 use crate::common::render::UiFont;
 use crate::game::hud::hud_text;
 use crate::game::model::GameEntity;
+use crate::game::storybook::{self, StoryArt};
 
 use super::components::*;
 use super::constants::*;
 use super::geometry::tile_center;
 use super::levels::{build_level_1_1, build_level_1_2, build_level_1_3, build_level_1_4};
-use super::palette::*;
 use super::resources::{MarioControls, MarioStage};
 use super::setup_actors::{
     spawn_axe, spawn_bowser, spawn_goomba, spawn_koopa, spawn_player,
 };
 use super::setup_terrain::{
-    spawn_background_decor, spawn_brick, spawn_castle, spawn_dark_block, spawn_flag,
-    spawn_ground, spawn_high_sky_decor, spawn_lava, spawn_moving_platform, spawn_pipe_tile,
-    spawn_question, spawn_stone,
+    spawn_brick, spawn_castle, spawn_dark_block, spawn_flag, spawn_ground, spawn_lava,
+    spawn_moving_platform, spawn_pipe_tile, spawn_question, spawn_stone,
 };
 
-pub fn setup_stage(commands: &mut Commands, font: &UiFont, hud_root: Entity, level: u8) {
+pub fn setup_stage(
+    commands: &mut Commands,
+    font: &UiFont,
+    art: &StoryArt,
+    hud_root: Entity,
+    level: u8,
+) {
     commands.insert_resource(MarioControls::default());
-    let bg_color = match level {
-        2 => Color::srgb(0.02, 0.02, 0.03),
-        3 => Color::srgb(0.13, 0.20, 0.42),
-        4 => Color::srgb(0.10, 0.04, 0.04),
-        _ => COLOR_SKY,
-    };
     commands.spawn((
-        Sprite::from_color(bg_color, Vec2::new(ARENA_W * 1.4, ARENA_H * 1.4)),
-        Transform::from_translation(Vec3::new(0.0, 0.0, Z_BG_FAR)),
+        art.collection
+            .horizon(level, Vec2::new(ARENA_W * 1.18, ARENA_H * 1.18)),
+        Transform::from_xyz(0.0, 0.0, Z_BG_FAR),
         MarioBackground,
         GameEntity,
     ));
-
-    if level == 1 {
-        spawn_background_decor(commands);
-    } else if level == 3 {
-        spawn_high_sky_decor(commands);
-    }
 
     let mut player_spawn = Vec2::new(2.0 * TILE, FLOOR_Y + TILE);
     let mut goomba_spawns: Vec<Vec2> = Vec::new();
@@ -61,13 +55,19 @@ pub fn setup_stage(commands: &mut Commands, font: &UiFont, hud_root: Entity, lev
             let row_from_bottom = h - 1 - row_idx as i32;
             let pos = tile_center(col, row_from_bottom);
             match ch {
-                'G' => spawn_ground(commands, pos),
-                'B' => spawn_brick(commands, pos),
-                'Q' => spawn_question(commands, pos, QuestionContent::Coin),
-                'U' => spawn_question(commands, pos, QuestionContent::Mushroom),
-                '*' => spawn_question(commands, pos, QuestionContent::Star),
-                '1' => spawn_question(commands, pos, QuestionContent::OneUp),
-                'S' => spawn_stone(commands, pos),
+                'G' => spawn_ground(
+                    commands,
+                    art,
+                    pos,
+                    level,
+                    row_idx == 0 || map[row_idx - 1].get(col_idx) != Some(&'G'),
+                ),
+                'B' => spawn_brick(commands, art, pos),
+                'Q' => spawn_question(commands, art, pos, QuestionContent::Coin),
+                'U' => spawn_question(commands, art, pos, QuestionContent::Mushroom),
+                '*' => spawn_question(commands, art, pos, QuestionContent::Star),
+                '1' => spawn_question(commands, art, pos, QuestionContent::OneUp),
+                'S' => spawn_stone(commands, art, pos),
                 'D' => spawn_dark_block(commands, pos),
                 'p' => spawn_pipe_tile(commands, pos),
                 'l' => spawn_lava(commands, pos),
@@ -124,7 +124,7 @@ pub fn setup_stage(commands: &mut Commands, font: &UiFont, hud_root: Entity, lev
         spawn_bowser(commands, p);
     }
 
-    spawn_hud(commands, font, hud_root, level);
+    spawn_hud(commands, font, art, hud_root);
 
     commands.insert_resource(MarioStage {
         time_left: LEVEL_TIME,
@@ -136,40 +136,46 @@ pub fn setup_stage(commands: &mut Commands, font: &UiFont, hud_root: Entity, lev
     });
 }
 
-fn spawn_hud(commands: &mut Commands, font: &UiFont, hud_root: Entity, level: u8) {
-    let y = ARENA_H * 0.5 - 18.0;
-    let label_color = Color::srgb(0.95, 0.95, 0.95);
-    let value_color = Color::WHITE;
-
-    // 标签 + 数值五列：分数 / 金币 / 世界 / 时间 / 生命
-    let columns: [(&str, f32, &str, HudKind); 5] = [
-        ("分数", -285.0, "000000", HudKind::Score),
-        ("金币", -145.0, "x00", HudKind::Coins),
-        ("世界", 0.0, "1-1", HudKind::World),
-        ("时间", 145.0, "300", HudKind::Time),
-        ("生命", 285.0, "x3", HudKind::Lives),
-    ];
-    for (label, x, value, kind) in columns {
+fn spawn_hud(commands: &mut Commands, font: &UiFont, art: &StoryArt, root: Entity) {
+    for (i, (label, kind)) in [
+        ("得分", HudKind::Score),
+        ("金币", HudKind::Coins),
+        ("世界", HudKind::World),
+        ("时间", HudKind::Time),
+        ("生命", HudKind::Lives),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let x = -274.0 + i as f32 * 137.0;
+        let panel = art.plaque(
+            commands,
+            Vec2::new(x, 241.0),
+            Vec2::new(130.0, 44.0),
+            storybook::CREAM,
+            storybook::EDGE,
+            0.0,
+        );
+        commands.entity(panel).insert(ChildOf(root));
         hud_text(
             commands,
             font,
-            hud_root,
+            root,
             label,
-            Vec2::new(x, y),
-            FONT_BODY,
-            label_color,
+            Vec2::new(x, 252.0),
+            12.5,
+            storybook::MUTED,
             (),
         );
         hud_text(
             commands,
             font,
-            hud_root,
-            value,
-            Vec2::new(x, y - 30.0),
-            FONT_BODY,
-            value_color,
+            root,
+            "",
+            Vec2::new(x, 233.0),
+            18.0,
+            storybook::INK,
             MarioHud { kind },
         );
     }
-    let _ = level;
 }
