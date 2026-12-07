@@ -8,9 +8,10 @@ use crate::common::settings::{
     InputAction, InputBindings, KeyboardKey, PadButton, PlayerSlot,
 };
 
-use super::model::{AppState, GameCategory, GameKind, MenuEntity, SaveData, SelectedGame};
+use super::model::{
+    AppState, BoardMode, GameCategory, GameKind, GoSize, MenuEntity, SaveData, SelectedGame,
+};
 
-mod icons;
 mod view;
 const GAMES_PER_PAGE: usize = 8;
 use view::{MenuTarget, build_menu};
@@ -26,7 +27,7 @@ enum MenuPage {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum LibraryFocus {
-    /// 顶部的「经典 | 益智」分类页签。
+    /// 顶部的游戏分类页签。
     Tabs,
     #[default]
     Games,
@@ -44,7 +45,8 @@ pub(super) struct MenuUiState {
     page: MenuPage,
     category: GameCategory,
     library_focus: LibraryFocus,
-    /// 详情面板里的行游标：0 = 关卡，1 = 年龄档（仅益智栏有第 1 行）。
+    pub(super) go_size: GoSize,
+    /// 详情区行游标，围棋对弈额外提供棋盘大小。
     stage_row: usize,
     settings_cursor: usize,
     control_player: PlayerSlot,
@@ -60,6 +62,7 @@ impl Default for MenuUiState {
             category: GameCategory::Classic,
             library_focus: LibraryFocus::Games,
             stage_row: 0,
+            go_size: GoSize::default(),
             settings_cursor: 0,
             control_player: PlayerSlot::One,
             control_cursor: 0,
@@ -255,6 +258,23 @@ pub(super) fn menu_input(
                 left = delta < 0;
                 right = delta > 0;
             }
+            MenuTarget::BoardMode(mode) => {
+                save.board_mode = mode;
+                ui.library_focus = LibraryFocus::Stage;
+                ui.stage_row = 0;
+                save.store();
+            }
+            MenuTarget::GoSize(size) => {
+                ui.go_size = size;
+                ui.library_focus = LibraryFocus::Stage;
+                ui.stage_row = 1;
+            }
+            MenuTarget::Difficulty(difficulty) => {
+                save.difficulty = difficulty;
+                ui.library_focus = LibraryFocus::Stage;
+                ui.stage_row = if selected.0 == GameKind::Go { 2 } else { 1 };
+                save.store();
+            }
             MenuTarget::Age => {
                 ui.library_focus = LibraryFocus::Stage;
                 ui.stage_row = 1;
@@ -285,7 +305,7 @@ pub(super) fn menu_input(
     }
     if ui.page == MenuPage::Library && keys.just_pressed(KeyCode::Tab) {
         let slot = ui.category.games().iter().position(|kind| *kind == selected.0).unwrap_or(0);
-        ui.category = ui.category.toggled();
+        ui.category = ui.category.adjacent(1);
         selected.0 = ui.category.games()[slot.min(ui.category.games().len() - 1)];
         ui.library_focus = LibraryFocus::Games;
         ui.stage_row = 0;
@@ -307,7 +327,7 @@ pub(super) fn menu_input(
                 if left || right {
                     let games = ui.category.games();
                     let slot = games.iter().position(|kind| *kind == selected.0).unwrap_or(0);
-                    let target = ui.category.toggled();
+                    let target = ui.category.adjacent(if left { -1 } else { 1 });
                     // 空栏不切：否则会停在一面没有卡带、选中项还属于另一栏的墙上。
                     if let Some(&kind) = target.games().get(slot).or_else(|| target.games().first()) {
                         ui.category = target;
@@ -365,12 +385,20 @@ pub(super) fn menu_input(
             LibraryFocus::Stage => {
                 let index = selected.0.index();
                 let puzzle = ui.category == GameCategory::Puzzle;
-                // 益智栏第 1 行是年龄档；经典栏只有关卡一行，上下直接退回卡带网格。
-                if up && (!puzzle || ui.stage_row == 0) {
+                let board = ui.category == GameCategory::Board;
+                let go_size_row = selected.0 == GameKind::Go && save.board_mode != BoardMode::Learn;
+                let last_row =
+                    usize::from(puzzle || (board && save.board_mode == BoardMode::Computer))
+                        + usize::from(go_size_row);
+                if up && ui.stage_row == 0 {
                     ui.library_focus = LibraryFocus::Games;
                     changed = true;
-                } else if puzzle && (up || down) {
-                    let row = usize::from(down);
+                } else if last_row > 0 && (up || down) {
+                    let row = if down {
+                        (ui.stage_row + 1).min(last_row)
+                    } else {
+                        ui.stage_row - 1
+                    };
                     if row != ui.stage_row {
                         ui.stage_row = row;
                         changed = true;
@@ -381,7 +409,23 @@ pub(super) fn menu_input(
                     changed = true;
                 }
 
-                if puzzle && ui.stage_row == 1 {
+                if board {
+                    if left || right {
+                        let delta = if left { -1 } else { 1 };
+                        if go_size_row && ui.stage_row == 1 {
+                            ui.go_size = ui.go_size.other();
+                        } else {
+                            if ui.stage_row == 0 {
+                                save.board_mode = save.board_mode.adjacent(delta);
+                            } else {
+                                save.difficulty = save.difficulty.adjacent(delta);
+                            }
+                            save.store();
+                        }
+                        changed = true;
+                        sfx.write(PlaySfx(SfxKind::MenuMove));
+                    }
+                } else if puzzle && ui.stage_row == 1 {
                     if left || right {
                         save.age_tier = save.age_tier.toggled();
                         save.store();

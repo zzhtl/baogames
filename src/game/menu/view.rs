@@ -1,16 +1,17 @@
 //! 大厅独立渲染到窗口；游戏仍使用原来的低分辨率像素画布。
 use bevy::camera::{ScalingMode, visibility::RenderLayers};
 use bevy::ecs::system::SystemParam;
-use bevy::image::ImageSampler;
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
 use bevy::text::TextBounds;
 use bevy::window::{CursorIcon, SystemCursorIcon};
 
-use super::super::model::{GameCategory, GameKind, MenuEntity, SaveData};
+use super::super::model::{
+    BoardMode, Difficulty, GameCategory, GameKind, GoSize, MenuEntity, SaveData,
+};
 use super::{CaptureDevice, LibraryFocus, MenuPage, MenuUiState};
 use crate::common::settings::{InputAction, PlayerSlot};
+use crate::game::storybook::{self, StoryArt};
 
 const BG: Color = Color::srgb(0.035, 0.055, 0.075);
 const PANEL: Color = Color::srgb(0.065, 0.092, 0.12);
@@ -35,39 +36,14 @@ pub(in crate::game) struct MenuCamera;
 #[derive(Resource)]
 pub(in crate::game) struct MenuArt {
     font: Handle<Font>,
-    rounded: Handle<Image>,
+    story: StoryArt,
 }
 
 impl FromWorld for MenuArt {
     fn from_world(world: &mut World) -> Self {
-        let font = world.resource::<crate::common::render::UiFont>().0.clone();
-        // 一张可复用的圆角白底，九宫格缩放后保持 12px 圆角。
-        let mut image = Image::new_fill(
-            Extent3d {
-                width: 32,
-                height: 32,
-                depth_or_array_layers: 1,
-            },
-            TextureDimension::D2,
-            &[255, 255, 255, 0],
-            TextureFormat::Rgba8UnormSrgb,
-            default(),
-        );
-        if let Some(data) = image.data.as_mut() {
-            for y in 0..32 {
-                for x in 0..32 {
-                    let delta = (Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - Vec2::splat(16.0))
-                        .abs()
-                        - Vec2::splat(4.0);
-                    let alpha = (12.5 - delta.max(Vec2::ZERO).length()).clamp(0.0, 1.0);
-                    data[(y * 32 + x) * 4 + 3] = (alpha * 255.0) as u8;
-                }
-            }
-        }
-        image.sampler = ImageSampler::linear();
-        MenuArt {
-            font,
-            rounded: world.resource_mut::<Assets<Image>>().add(image),
+        Self {
+            font: world.resource::<crate::common::render::UiFont>().0.clone(),
+            story: world.resource::<StoryArt>().clone(),
         }
     }
 }
@@ -109,6 +85,9 @@ pub(super) enum MenuTarget {
     Launch,
     Stage(i8),
     Age,
+    BoardMode(BoardMode),
+    Difficulty(Difficulty),
+    GoSize(GoSize),
     Setting(usize, i8),
     Back,
     Binding(usize, CaptureDevice),
@@ -195,6 +174,7 @@ pub(super) struct View<'a, 'w, 's> {
     commands: &'a mut Commands<'w, 's>,
     art: &'a MenuArt,
     surface_depth: f32,
+    library: bool,
 }
 
 impl View<'_, '_, '_> {
@@ -207,19 +187,28 @@ impl View<'_, '_, '_> {
         ));
     }
 
+    fn picture(&mut self, sprite: Sprite, center: Vec2, z: f32) {
+        self.commands.spawn((
+            sprite,
+            Transform::from_xyz(center.x - 640.0, 360.0 - center.y, z),
+            RenderLayers::layer(2),
+            MenuEntity,
+        ));
+    }
+
+    pub(super) fn sticker(&mut self, kind: GameKind, center: Vec2, size: f32) -> bool {
+        if let Some(sprite) = self.art.story.cover(kind, size) {
+            self.picture(sprite, center, 4.2);
+            true
+        } else {
+            false
+        }
+    }
+
     fn rounded(&mut self, origin: Vec2, size: Vec2, color: Color, z: f32) -> Entity {
         self.commands
             .spawn((
-                Sprite {
-                    image: self.art.rounded.clone(),
-                    color,
-                    custom_size: Some(size),
-                    image_mode: SpriteImageMode::Sliced(TextureSlicer {
-                        border: BorderRect::all(12.0),
-                        ..default()
-                    }),
-                    ..default()
-                },
+                self.art.story.rounded(size, color),
                 Transform::from_xyz(
                     origin.x + size.x * 0.5 - 640.0,
                     360.0 - origin.y - size.y * 0.5,
@@ -253,7 +242,7 @@ impl View<'_, '_, '_> {
         }
     }
 
-    fn label(&mut self, value: &str, x: f32, y: f32, size: f32, color: Color) {
+    pub(super) fn label(&mut self, value: &str, x: f32, y: f32, size: f32, color: Color) {
         self.commands.spawn((
             Text2d::new(value),
             TextFont::from_font_size(size).with_font(self.art.font.clone()),
@@ -269,7 +258,11 @@ impl View<'_, '_, '_> {
         self.commands.spawn((
             Text2d::new(value),
             TextFont::from_font_size(17.0).with_font(self.art.font.clone()),
-            TextColor(MUTED),
+            TextColor(if self.library {
+                storybook::MUTED
+            } else {
+                MUTED
+            }),
             TextBounds {
                 width: Some(width),
                 height: None,
@@ -282,20 +275,27 @@ impl View<'_, '_, '_> {
     }
 
     fn button(&mut self, label: &str, origin: Vec2, size: Vec2, target: MenuTarget, primary: bool) {
-        self.surface(
-            origin,
-            size,
-            if primary { MINT } else { RAISED },
-            if primary { MINT } else { LINE },
-            Some(target),
-        );
-        self.label(
-            label,
-            origin.x + 18.0,
-            origin.y + size.y * 0.5,
-            18.0,
-            if primary { BG } else { INK },
-        );
+        let paper = self.library
+            && matches!(
+                target,
+                MenuTarget::BoardMode(_)
+                    | MenuTarget::Difficulty(_)
+                    | MenuTarget::GoSize(_)
+                    | MenuTarget::Page(_)
+                    | MenuTarget::Launch
+            );
+        let (fill, edge, ink) = match (paper, primary) {
+            (true, true) => (storybook::PINE, storybook::INK, storybook::CREAM),
+            (true, false) => (
+                Color::srgb(0.94, 0.88, 0.73),
+                Color::srgb(0.79, 0.70, 0.52),
+                storybook::INK,
+            ),
+            (false, true) => (MINT, MINT, BG),
+            (false, false) => (RAISED, LINE, INK),
+        };
+        self.surface(origin, size, fill, edge, Some(target));
+        self.label(label, origin.x + 18.0, origin.y + size.y * 0.5, 18.0, ink);
     }
 }
 
@@ -316,200 +316,166 @@ fn start_key(save: &SaveData) -> String {
 }
 
 fn build_library(view: &mut View, save: &SaveData, selected: GameKind, ui: &MenuUiState) {
-    view.label("今天，玩点什么？", 48.0, 130.0, 32.0, INK);
-    view.label("留一点时间，给简单的快乐。", 48.0, 171.0, 17.0, MUTED);
+    let (title, help) = match ui.category {
+        GameCategory::Classic => ("经典游戏", "选一张卡带，挑好关卡就能出发。"),
+        GameCategory::Puzzle => ("益智游戏", "选好游戏，可以在右边切换年龄档。"),
+        GameCategory::Board => ("选一盘棋", "点棋盘选玩法，也可以跟着小熊猫学。"),
+    };
+    view.rounded(
+        Vec2::new(29.0, 103.0),
+        Vec2::new(766.0, 526.0),
+        storybook::CREAM.with_alpha(0.96),
+        0.4,
+    );
+    view.label(title, 48.0, 138.0, 31.0, storybook::INK);
+    view.label(help, 48.0, 177.0, 16.0, storybook::MUTED);
     for (i, category) in GameCategory::ALL.into_iter().enumerate() {
         let on = ui.category == category;
-        let origin = Vec2::new(48.0 + i as f32 * 140.0, 200.0);
+        let origin = Vec2::new(48.0 + i as f32 * 118.0, 200.0);
+        let (fill, edge, ink) = if on {
+            (
+                storybook::PINE,
+                if ui.library_focus == LibraryFocus::Tabs {
+                    GOLD
+                } else {
+                    storybook::INK
+                },
+                storybook::CREAM,
+            )
+        } else {
+            (
+                Color::srgb(0.93, 0.87, 0.73),
+                Color::srgb(0.85, 0.77, 0.59),
+                storybook::MUTED,
+            )
+        };
         view.surface(
             origin,
-            Vec2::new(128.0, 36.0),
-            if on { RAISED } else { BG },
-            if on && ui.library_focus == LibraryFocus::Tabs {
-                MINT
-            } else if on {
-                LINE
-            } else {
-                BG
-            },
+            Vec2::new(110.0, 36.0),
+            fill,
+            edge,
             Some(MenuTarget::Category(category)),
         );
         view.label(
             &format!("{}  /  {:02}", category.label(), category.games().len()),
-            origin.x + 16.0,
+            origin.x + 12.0,
             218.0,
-            17.0,
-            if on { MINT } else { MUTED },
+            16.0,
+            ink,
         );
     }
-    view.label("Tab 切换分类", 650.0, 218.0, 14.0, MUTED);
+    view.label("Tab 切换分类", 650.0, 218.0, 14.0, storybook::MUTED);
     let games = ui.category.games();
-    let page = games.iter().position(|kind| *kind == selected).unwrap_or(0) / super::GAMES_PER_PAGE;
+    let page = games.iter().position(|k| *k == selected).unwrap_or(0) / super::GAMES_PER_PAGE;
     let pages = games.len().div_ceil(super::GAMES_PER_PAGE);
     if pages > 1 {
-        view.button("‹", Vec2::new(410.0, 200.0), Vec2::new(44.0, 36.0), MenuTarget::Page(-1), false);
-        view.label(&format!("{} / {} 页", page + 1, pages), 476.0, 218.0, 16.0, MINT);
-        view.button("›", Vec2::new(566.0, 200.0), Vec2::new(44.0, 36.0), MenuTarget::Page(1), false);
+        view.button(
+            "‹",
+            Vec2::new(410.0, 200.0),
+            Vec2::new(44.0, 36.0),
+            MenuTarget::Page(-1),
+            false,
+        );
+        view.label(
+            &format!("{} / {} 页", page + 1, pages),
+            476.0,
+            218.0,
+            16.0,
+            storybook::PINE,
+        );
+        view.button(
+            "›",
+            Vec2::new(566.0, 200.0),
+            Vec2::new(44.0, 36.0),
+            MenuTarget::Page(1),
+            false,
+        );
     }
     for (slot, kind) in games.iter().copied().skip(page * super::GAMES_PER_PAGE).take(super::GAMES_PER_PAGE).enumerate() {
         let pos = card_origin(slot);
         let on = kind == selected;
-        let index = kind.index();
-        let unlocked = save.unlocked_levels[index].min(kind.max_level());
         view.surface(
             pos,
             CARD_SIZE,
             if on {
-                Color::srgb(0.10, 0.19, 0.19)
+                Color::srgb(0.82, 0.91, 0.79)
             } else {
-                PANEL
+                Color::srgb(1.0, 0.98, 0.91)
             },
-            if on { MINT } else { LINE },
+            if on {
+                storybook::PINE
+            } else {
+                Color::srgb(0.80, 0.72, 0.54)
+            },
             Some(MenuTarget::Game(kind)),
         );
-        view.rounded(pos + Vec2::new(14.0, 13.0), Vec2::splat(56.0), BG, 3.0);
-        super::icons::cover(view, kind, pos + Vec2::new(42.0, 41.0), 2.6);
+        view.sticker(kind, pos + Vec2::new(49.0, 40.0), 67.0);
         view.label(
             kind.short_title(),
-            pos.x + 86.0,
-            pos.y + 27.0,
-            21.0,
-            if on { MINT } else { INK },
+            pos.x + 97.0,
+            pos.y + 26.0,
+            22.0,
+            storybook::INK,
         );
-        view.label(
-            &format!("已解锁 {unlocked}/{} 关", kind.max_level()),
-            pos.x + 86.0,
-            pos.y + 54.0,
-            14.0,
-            MUTED,
-        );
-        view.label(
-            &format!("{:02}", page * super::GAMES_PER_PAGE + slot + 1),
-            pos.x + 326.0,
-            pos.y + 24.0,
-            13.0,
-            MUTED,
-        );
-        view.block(
-            pos + Vec2::new(213.0, 70.0),
-            Vec2::new(254.0, 2.0),
-            LINE,
-            3.0,
-        );
-        let width = 254.0 * unlocked as f32 / kind.max_level() as f32;
-        view.block(
-            pos + Vec2::new(86.0 + width * 0.5, 70.0),
-            Vec2::new(width, 2.0),
-            if on { MINT } else { kind.accent() },
-            4.0,
-        );
+        let unlocked = save.unlocked_levels[kind.index()].min(kind.max_level());
+        let caption = match kind {
+            GameKind::Xiangqi => "让车马配合，将住黑将".into(),
+            GameKind::Go => "围住棋子，守住自己的地盘".into(),
+            GameKind::Junqi => "沿铁路前进，取到军旗".into(),
+            GameKind::Chess => "保护国王，调动棋子".into(),
+            GameKind::ChineseCheckers => "借珠子搭桥，跳进对面的家".into(),
+            GameKind::Reversi => "夹住一串，把棋子翻过来".into(),
+            _ => format!("已解锁 {unlocked} / {} 关", kind.max_level()),
+        };
+        view.label(&caption, pos.x + 97.0, pos.y + 55.0, 15.0, storybook::MUTED);
     }
-
-    let index = selected.index();
-    let unlocked = save.unlocked_levels[index].min(selected.max_level());
-    let level = save.selected_levels[index].clamp(1, unlocked);
     view.surface(
         Vec2::new(824.0, 112.0),
         Vec2::new(408.0, 510.0),
-        PANEL,
-        LINE,
+        storybook::CREAM,
+        storybook::EDGE,
         None,
     );
-    view.rounded(Vec2::new(844.0, 132.0), Vec2::new(368.0, 124.0), BG, 3.0);
-    for x in 0..15 {
-        for y in 0..4 {
-            view.block(
-                Vec2::new(860.0 + x as f32 * 24.0, 150.0 + y as f32 * 28.0),
-                Vec2::splat(2.0),
-                LINE,
-                3.5,
-            );
-        }
-    }
-    super::icons::cover(view, selected, Vec2::new(1028.0, 192.0), 5.5);
-    view.label("READY TO PLAY", 860.0, 150.0, 10.0, MINT);
-    view.label(selected.short_title(), 848.0, 283.0, 28.0, INK);
+    view.rounded(
+        Vec2::new(844.0, 132.0),
+        Vec2::new(368.0, 124.0),
+        storybook::EDGE,
+        3.0,
+    );
+    view.picture(
+        view.art.story.scene(selected, Vec2::new(356.0, 117.0)),
+        Vec2::new(1028.0, 194.0),
+        3.2,
+    );
+    view.sticker(selected, Vec2::new(1028.0, 194.0), 115.0);
+    view.label(selected.short_title(), 848.0, 283.0, 28.0, storybook::INK);
     view.paragraph(selected.goal_text(), 848.0, 311.0, 360.0);
-    view.label("最高得分", 848.0, 377.0, 14.0, MUTED);
-    view.label(
-        &format!("{:06}", save.high_scores[index]),
-        932.0,
-        376.0,
-        23.0,
-        GOLD,
-    );
-    view.block(Vec2::new(1028.0, 401.0), Vec2::new(360.0, 1.0), LINE, 3.0);
-    let stage_on = ui.library_focus == LibraryFocus::Stage && ui.stage_row == 0;
-    view.label(
-        "选择关卡",
-        848.0,
-        438.0,
-        16.0,
-        if stage_on { MINT } else { MUTED },
-    );
-    for (x, delta, enabled, label) in [
-        (980.0, -1, level > 1, "−"),
-        (1164.0, 1, level < unlocked, "+"),
-    ] {
-        view.surface(
-            Vec2::new(x, 416.0),
-            Vec2::new(44.0, 44.0),
-            RAISED,
-            if enabled { LINE } else { PANEL },
-            enabled.then_some(MenuTarget::Stage(delta)),
-        );
-        view.label(
-            label,
-            x + 14.0,
-            438.0,
-            22.0,
-            if enabled { INK } else { MUTED.with_alpha(0.4) },
-        );
-    }
-    view.label(
-        &format!("第 {level:02} 关"),
-        1050.0,
-        438.0,
-        20.0,
-        if stage_on { MINT } else { INK },
-    );
-    if ui.category == GameCategory::Puzzle {
-        view.label("年龄档", 848.0, 494.0, 16.0, MUTED);
-        view.surface(
-            Vec2::new(980.0, 474.0),
-            Vec2::new(228.0, 40.0),
-            RAISED,
-            if ui.library_focus == LibraryFocus::Stage && ui.stage_row == 1 {
-                MINT
-            } else {
-                LINE
-            },
-            Some(MenuTarget::Age),
-        );
-        view.label(
-            &format!("{}     切换", save.age_tier.label()),
-            1000.0,
-            494.0,
-            17.0,
-            INK,
-        );
+    if ui.category == GameCategory::Board {
+        board_options(view, save, ui, selected);
     } else {
-        view.label("通关后自动解锁下一关", 848.0, 494.0, 15.0, MUTED);
+        stage_options(view, save, selected, ui);
     }
     view.button(
-        "开始游戏",
+        if ui.category == GameCategory::Board && save.board_mode == BoardMode::Learn {
+            "开始学棋"
+        } else {
+            "开始游戏"
+        },
         Vec2::new(848.0, 542.0),
         Vec2::new(360.0, 52.0),
         MenuTarget::Launch,
         true,
     );
-    view.label("Enter  →", 1100.0, 568.0, 15.0, BG);
+    view.label("Enter  →", 1100.0, 568.0, 15.0, storybook::CREAM);
     let hint = match ui.library_focus {
+        LibraryFocus::Stage if ui.category == GameCategory::Board => {
+            "左右选择 · 上下切换选项 · 确认开始"
+        }
         LibraryFocus::Stage => "左右选关 · 上下切换选项 · 确认开始",
         LibraryFocus::Tabs => "左右切换分类 · 下键进入游戏列表",
         LibraryFocus::Games => "点击卡片选游戏，准备好就出发。",
     };
-    view.label(hint, 848.0, 609.0, 12.0, MUTED);
+    view.label(hint, 848.0, 609.0, 12.0, storybook::MUTED);
     view.label(
         &format!(
             "方向键 / {}{}{}{}  选择",
@@ -525,8 +491,13 @@ fn build_library(view: &mut View, save: &SaveData, selected: GameKind, ui: &Menu
     );
     view.label(
         &format!(
-            "{}  选关     {}  开始     {}  设置",
+            "{}  {}     {}  开始     {}  设置",
             key(save, InputAction::Primary),
+            if ui.category == GameCategory::Board {
+                "模式"
+            } else {
+                "选关"
+            },
             start_key(save),
             key(save, InputAction::Secondary)
         ),
@@ -536,6 +507,170 @@ fn build_library(view: &mut View, save: &SaveData, selected: GameKind, ui: &Menu
         MUTED,
     );
     view.label(&format!("{} 款游戏  ·  随时开玩", GameKind::ALL.len()), 1054.0, 683.0, 14.0, MINT);
+}
+
+fn stage_options(view: &mut View, save: &SaveData, selected: GameKind, ui: &MenuUiState) {
+    let index = selected.index();
+    let unlocked = save.unlocked_levels[index].min(selected.max_level());
+    let level = save.selected_levels[index].clamp(1, unlocked);
+    view.label("最高得分", 848.0, 377.0, 14.0, storybook::MUTED);
+    view.label(
+        &format!("{:06}", save.high_scores[index]),
+        932.0,
+        376.0,
+        23.0,
+        storybook::PINE,
+    );
+    view.block(
+        Vec2::new(1028.0, 401.0),
+        Vec2::new(360.0, 1.0),
+        storybook::EDGE,
+        3.0,
+    );
+    let stage_on = ui.library_focus == LibraryFocus::Stage && ui.stage_row == 0;
+    view.label(
+        "选择关卡",
+        848.0,
+        438.0,
+        16.0,
+        if stage_on {
+            storybook::PINE
+        } else {
+            storybook::MUTED
+        },
+    );
+    for (x, delta, enabled, label) in [
+        (980.0, -1, level > 1, "−"),
+        (1164.0, 1, level < unlocked, "+"),
+    ] {
+        view.surface(
+            Vec2::new(x, 416.0),
+            Vec2::new(44.0, 44.0),
+            Color::srgb(0.94, 0.88, 0.73),
+            if enabled {
+                storybook::EDGE
+            } else {
+                Color::srgb(0.85, 0.80, 0.67)
+            },
+            enabled.then_some(MenuTarget::Stage(delta)),
+        );
+        view.label(
+            label,
+            x + 14.0,
+            438.0,
+            22.0,
+            if enabled {
+                storybook::INK
+            } else {
+                storybook::MUTED.with_alpha(0.4)
+            },
+        );
+    }
+    view.label(
+        &format!("第 {level:02} 关"),
+        1050.0,
+        438.0,
+        20.0,
+        if stage_on {
+            storybook::PINE
+        } else {
+            storybook::INK
+        },
+    );
+    if ui.category == GameCategory::Puzzle {
+        view.label("年龄档", 848.0, 494.0, 16.0, storybook::MUTED);
+        view.surface(
+            Vec2::new(980.0, 474.0),
+            Vec2::new(228.0, 40.0),
+            Color::srgb(0.94, 0.88, 0.73),
+            if ui.library_focus == LibraryFocus::Stage && ui.stage_row == 1 {
+                storybook::PINE
+            } else {
+                storybook::EDGE
+            },
+            Some(MenuTarget::Age),
+        );
+        view.label(
+            &format!("{}     切换", save.age_tier.label()),
+            1000.0,
+            494.0,
+            17.0,
+            storybook::INK,
+        );
+    } else {
+        view.label("通关后自动解锁下一关", 848.0, 494.0, 15.0, storybook::MUTED);
+    }
+}
+
+fn board_options(view: &mut View, save: &SaveData, ui: &MenuUiState, selected: GameKind) {
+    let focus = |row| {
+        if ui.library_focus == LibraryFocus::Stage && ui.stage_row == row {
+            storybook::PINE
+        } else {
+            storybook::MUTED
+        }
+    };
+    view.label("玩法", 848.0, 369.0, 16.0, focus(0));
+    for (i, mode) in BoardMode::ALL.into_iter().enumerate() {
+        view.button(
+            mode.label(),
+            Vec2::new(848.0 + i as f32 * 122.0, 387.0),
+            Vec2::new(116.0, 42.0),
+            MenuTarget::BoardMode(mode),
+            mode == save.board_mode,
+        );
+    }
+    if selected == GameKind::Go && save.board_mode != BoardMode::Learn {
+        view.label("棋盘", 848.0, 454.0, 16.0, focus(1));
+        for (i, size) in [GoSize::Nineteen, GoSize::Nine].into_iter().enumerate() {
+            view.button(
+                match size {
+                    GoSize::Nineteen => "十九路标准盘",
+                    GoSize::Nine => "九路练习盘",
+                },
+                Vec2::new(924.0 + i as f32 * 145.0, 436.0),
+                Vec2::new(139.0, 36.0),
+                MenuTarget::GoSize(size),
+                ui.go_size == size,
+            );
+        }
+        if save.board_mode == BoardMode::Computer {
+            view.label("难度", 848.0, 507.0, 16.0, focus(2));
+            for (i, level) in Difficulty::ALL.into_iter().enumerate() {
+                view.button(
+                    level.label(),
+                    Vec2::new(924.0 + i as f32 * 72.0, 489.0),
+                    Vec2::new(68.0, 36.0),
+                    MenuTarget::Difficulty(level),
+                    save.difficulty == level,
+                );
+            }
+        }
+        return;
+    }
+    match save.board_mode {
+        BoardMode::Computer => {
+            view.label("电脑难度", 848.0, 458.0, 16.0, focus(1));
+            for (i, level) in Difficulty::ALL.into_iter().enumerate() {
+                view.button(
+                    level.label(),
+                    Vec2::new(848.0 + i as f32 * 92.0, 478.0),
+                    Vec2::new(84.0, 40.0),
+                    MenuTarget::Difficulty(level),
+                    level == save.difficulty,
+                );
+            }
+        }
+        BoardMode::Learn => {
+            let help = if selected == GameKind::Go {
+                "跟着光圈在九路盘学棋。想下十九路，可选人机对弈或同屏双人。"
+            } else {
+                "跟着光圈动手试，再自己解一道小挑战。"
+            };
+            view.paragraph(help, 848.0, 459.0, 350.0);
+        }
+        BoardMode::Local => view.paragraph("两人共用棋盘，轮流执子。", 848.0, 459.0, 350.0),
+    }
 }
 
 fn build_settings(view: &mut View, save: &SaveData, ui: &MenuUiState) {
@@ -770,7 +905,32 @@ pub(super) fn build_menu(
     selected: GameKind,
     ui: &MenuUiState,
 ) {
-    let mut view = View { commands, art, surface_depth: 1.0 };
+    let mut view = View {
+        commands,
+        art,
+        surface_depth: 1.0,
+        library: ui.page == MenuPage::Library,
+    };
+    if ui.page == MenuPage::Library {
+        view.picture(
+            StoryArt::picture(
+                if ui.category == GameCategory::Puzzle {
+                    &art.story.collection.desk
+                } else {
+                    &art.story.meadow
+                },
+                Vec2::new(1280.0, 720.0),
+            ),
+            Vec2::new(640.0, 360.0),
+            -2.0,
+        );
+        view.rounded(
+            Vec2::new(25.0, 654.0),
+            Vec2::new(1230.0, 54.0),
+            PANEL.with_alpha(0.94),
+            0.4,
+        );
+    }
     view.block(Vec2::new(640.0, 44.0), Vec2::new(1280.0, 88.0), PANEL, 0.0);
     for (x, y, color) in [
         (0.0, 0.0, MINT),

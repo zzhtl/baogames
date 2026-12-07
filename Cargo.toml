@@ -11,6 +11,8 @@ devtools = []
 
 [dependencies]
 bevy = "0.18"
+bnum = { version = "0.14.4", default-features = false }
+cozy-chess = "0.3.4"
 noise = "0.9"
 rand = "0.8"
 serde = { version = "1", features = ["derive"] }

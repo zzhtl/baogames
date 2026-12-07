@@ -15,6 +15,8 @@ use bevy::text::FontHinting;
 use crate::common::render::{UiFont, pixel_font};
 
 use super::model::GameSession;
+use super::storybook::{self, StoryArt};
+use crate::common::settings::{InputAction, InputBindings, PlayerSlot};
 
 #[derive(Component)]
 pub(super) struct OverlayEntity;
@@ -28,7 +30,10 @@ pub(super) enum OverlayKind {
 }
 
 pub(super) fn overlay_kind(session: &GameSession) -> Option<OverlayKind> {
-    if session.finished {
+    if session.finished && session.kind.category() == super::model::GameCategory::Board {
+        // 在棋盘旁显示归属、数子结果和再来一盘按钮，保留终局供复盘。
+        None
+    } else if session.finished {
         Some(if session.won {
             OverlayKind::Won
         } else {
@@ -70,7 +75,8 @@ fn accent(kind: OverlayKind) -> Color {
 pub(super) fn overlay_sync(
     mut commands: Commands,
     session: Option<Res<GameSession>>,
-    font: Res<UiFont>,
+    (font,art): (Res<UiFont>,Res<StoryArt>),
+    bindings: Res<InputBindings>,
     camera_q: Query<Entity, With<InGameCamera>>,
     existing: Query<Entity, With<OverlayEntity>>,
     mut shown: Local<Option<OverlayKind>>,
@@ -107,6 +113,60 @@ pub(super) fn overlay_sync(
             Transform::from_xyz(0.0, 0.0, Z_OVERLAY),
         ),
     );
+    let has_next_level = session.won && session.level < session.kind.max_level();
+    let (title, detail, hint) = overlay_texts(kind, &session.status, has_next_level);
+    if let Some(cover) = art.cover(session.kind, 58.0) {
+        let cover = match (kind, session.kind) {
+            (OverlayKind::Won, super::model::GameKind::Sokoban) => {
+                art.tile(storybook::TileArt::Delivered, 58.0)
+            }
+            (OverlayKind::Won, super::model::GameKind::MazeRun) => {
+                StoryArt::picture(&art.guide, Vec2::splat(58.0))
+            }
+            _ => cover,
+        };
+        let size = Vec2::new(448.0, 216.0);
+        for (pos, sprite, z) in [
+            (
+                Vec2::new(0.0, -3.0),
+                art.rounded(size + Vec2::splat(5.0), storybook::EDGE),
+                Z_OVERLAY_PANEL,
+            ),
+            (
+                Vec2::ZERO,
+                art.rounded(size, storybook::CREAM),
+                Z_OVERLAY_PANEL + 0.05,
+            ),
+            (Vec2::new(0.0, 66.0), cover, Z_OVERLAY_PANEL + 0.2),
+        ] {
+            spawn(
+                &mut commands,
+                (sprite, Transform::from_translation(pos.extend(z))),
+            );
+        }
+        let keys = &bindings.0[PlayerSlot::One.index()];
+        let hint = hint
+            .replace("开始键", keys.binding(InputAction::Start).keyboard.label())
+            .replace("返回键", keys.binding(InputAction::Back).keyboard.label());
+        for (value, y, size, color) in [
+            (title, 20.0, 32.0, storybook::INK),
+            (detail.as_str(), -20.0, 18.0, storybook::MUTED),
+            (hint.as_str(), -70.0, 17.0, storybook::PINE),
+        ] {
+            if !value.is_empty() {
+                commands.spawn((
+                    Text2d::new(value),
+                    pixel_font(&font, size),
+                    FontHinting::Enabled,
+                    TextColor(color),
+                    Transform::from_xyz(0.0, y, Z_OVERLAY_TEXT),
+                    OverlayEntity,
+                    ChildOf(camera),
+                ));
+            }
+        }
+        return;
+    }
     // 面板：accent 描边 + 深色填充。尺寸按画布像素给，描边正好 1 像素。
     let panel_size = Vec2::new(px(204.0), px(64.0));
     spawn(
@@ -124,8 +184,6 @@ pub(super) fn overlay_sync(
         ),
     );
 
-    let has_next_level = session.won && session.level < session.kind.max_level();
-    let (title, detail, hint) = overlay_texts(kind, &session.status, has_next_level);
     let mut spawn_text = |value: &str, y: f32, size: f32, color: Color| {
         commands.spawn((
             Text2d::new(value),

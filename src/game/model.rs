@@ -6,12 +6,12 @@ use crate::common::constants::SAVE_FILE;
 use crate::common::settings::UserSettings;
 
 const SAVE_MAGIC: [u8; 4] = *b"BAOG";
-const SAVE_VERSION: u16 = 4;
+const SAVE_VERSION: u16 = 5;
 
-/// 存档里每个进度数组的槽位数：经典 8 款占 0..8，益智 18 款占 8..26。
+/// 存档里每个进度数组的槽位数：经典 8 款占 0..8，益智占 8..26，棋类占 26..32。
 ///
 /// 顺序是**存档兼容性契约**：前 8 槽永远是原来的经典八款，新游戏只能往后追加。
-pub(super) const SAVE_SLOTS: usize = 26;
+pub(super) const SAVE_SLOTS: usize = 32;
 
 /// 1.x 裸结构 `[u32;8] + [u8;8] + f32` 的精确长度。
 ///
@@ -32,15 +32,17 @@ pub(super) enum GameCategory {
     #[default]
     Classic,
     Puzzle,
+    Board,
 }
 
 impl GameCategory {
-    pub(super) const ALL: [GameCategory; 2] = [GameCategory::Classic, GameCategory::Puzzle];
+    pub(super) const ALL: [GameCategory; 3] = [Self::Classic, Self::Puzzle, Self::Board];
 
     pub(super) const fn label(self) -> &'static str {
         match self {
             GameCategory::Classic => "经典",
             GameCategory::Puzzle => "益智",
+            GameCategory::Board => "棋类",
         }
     }
 
@@ -48,14 +50,92 @@ impl GameCategory {
         match self {
             GameCategory::Classic => GameKind::CLASSIC,
             GameCategory::Puzzle => GameKind::PUZZLE,
+            GameCategory::Board => GameKind::BOARD,
         }
     }
 
-    pub(super) const fn toggled(self) -> Self {
+    pub(super) fn adjacent(self, delta: i8) -> Self {
+        Self::ALL[(self as i8 + delta).rem_euclid(Self::ALL.len() as i8) as usize]
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) enum BoardMode {
+    #[default]
+    Learn,
+    Computer,
+    Local,
+}
+
+impl BoardMode {
+    pub(super) const ALL: [Self; 3] = [Self::Learn, Self::Computer, Self::Local];
+
+    pub(super) fn label(self) -> &'static str {
         match self {
-            GameCategory::Classic => GameCategory::Puzzle,
-            GameCategory::Puzzle => GameCategory::Classic,
+            Self::Learn => "跟我学",
+            Self::Computer => "人机对弈",
+            Self::Local => "同屏双人",
         }
+    }
+
+    pub(super) fn adjacent(self, delta: i8) -> Self {
+        Self::ALL[(self as i8 + delta).rem_euclid(Self::ALL.len() as i8) as usize]
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum GoSize {
+    #[default]
+    Nineteen,
+    Nine,
+}
+
+impl GoSize {
+    pub(super) fn lines(self) -> i8 {
+        match self {
+            Self::Nineteen => 19,
+            Self::Nine => 9,
+        }
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Nineteen => "十九路",
+            Self::Nine => "九路",
+        }
+    }
+
+    pub(super) fn other(self) -> Self {
+        match self {
+            Self::Nineteen => Self::Nine,
+            Self::Nine => Self::Nineteen,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) enum Difficulty {
+    #[default]
+    Easy,
+    Medium,
+    Hard,
+    Expert,
+}
+
+impl Difficulty {
+    pub(super) const ALL: [Self; 4] = [Self::Easy, Self::Medium, Self::Hard, Self::Expert];
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Easy => "简单",
+            Self::Medium => "中等",
+            Self::Hard => "困难",
+            Self::Expert => "专家",
+        }
+    }
+
+    pub(super) fn adjacent(self, delta: i8) -> Self {
+        Self::ALL[(self as i8 + delta).rem_euclid(Self::ALL.len() as i8) as usize]
     }
 }
 
@@ -125,6 +205,12 @@ pub(super) enum GameKind {
     Coding,
     Rotation,
     Detective,
+    Xiangqi,
+    Go,
+    Junqi,
+    Chess,
+    ChineseCheckers,
+    Reversi,
 }
 
 impl GameKind {
@@ -162,7 +248,16 @@ impl GameKind {
         GameKind::Detective,
     ];
 
-    /// 全部游戏，顺序必须是 `CLASSIC` 后接 `PUZZLE`（`index()` 与之对齐）。
+    pub(super) const BOARD: &'static [GameKind] = &[
+        GameKind::Xiangqi,
+        GameKind::Go,
+        GameKind::Junqi,
+        GameKind::Chess,
+        GameKind::ChineseCheckers,
+        GameKind::Reversi,
+    ];
+
+    /// 全部游戏按存档槽位顺序排列。
     pub(super) const ALL: &'static [GameKind] = &[
         GameKind::Tank,
         GameKind::BombMaze,
@@ -190,6 +285,12 @@ impl GameKind {
         GameKind::Coding,
         GameKind::Rotation,
         GameKind::Detective,
+        GameKind::Xiangqi,
+        GameKind::Go,
+        GameKind::Junqi,
+        GameKind::Chess,
+        GameKind::ChineseCheckers,
+        GameKind::Reversi,
     ];
 
     pub(super) const TRAINING: &[GameKind] = &[
@@ -233,11 +334,19 @@ impl GameKind {
             GameKind::Coding => 23,
             GameKind::Rotation => 24,
             GameKind::Detective => 25,
+            GameKind::Xiangqi => 26,
+            GameKind::Go => 27,
+            GameKind::Junqi => 28,
+            GameKind::Chess => 29,
+            GameKind::ChineseCheckers => 30,
+            GameKind::Reversi => 31,
         }
     }
 
     pub(super) fn category(self) -> GameCategory {
-        if GameCategory::Puzzle.games().contains(&self) {
+        if Self::BOARD.contains(&self) {
+            GameCategory::Board
+        } else if GameCategory::Puzzle.games().contains(&self) {
             GameCategory::Puzzle
         } else {
             GameCategory::Classic
@@ -272,6 +381,12 @@ impl GameKind {
             GameKind::Coding => "24 路线编程",
             GameKind::Rotation => "25 旋转拼图",
             GameKind::Detective => "26 目标侦探",
+            GameKind::Xiangqi => "27 中国象棋",
+            GameKind::Go => "28 围棋",
+            GameKind::Junqi => "29 军棋",
+            GameKind::Chess => "30 国际象棋",
+            GameKind::ChineseCheckers => "31 跳棋",
+            GameKind::Reversi => "32 黑白棋",
         }
     }
 
@@ -303,48 +418,25 @@ impl GameKind {
             GameKind::Coding => "先排好方向指令，再带机器人到终点",
             GameKind::Rotation => "旋转右边图形，让它和左边完全一致",
             GameKind::Detective => "认准颜色和形状，找齐目标图案",
+            GameKind::Xiangqi => "守好九宫，用车马炮将住对方的将",
+            GameKind::Go => "十九路围棋，黑先白后，落子围地，也可选九路练习",
+            GameKind::Junqi => "看清明棋的军衔，穿过行营夺取军旗",
+            GameKind::Chess => "保护国王，调动棋子将死对手",
+            GameKind::ChineseCheckers => "沿六角星棋盘搭桥，把十颗弹珠送回对面的家",
+            GameKind::Reversi => "用自己的棋子夹住对手，把棋盘翻成你的颜色",
         }
     }
 
     pub(super) const fn max_level(self) -> u8 {
         match self {
             GameKind::SuperMario => 4,
+            Self::Xiangqi
+            | Self::Go
+            | Self::Junqi
+            | Self::Chess
+            | Self::ChineseCheckers
+            | Self::Reversi => 1,
             _ => 10,
-        }
-    }
-
-    /// 每个游戏的主色，全局唯一真源。
-    ///
-    /// 卡带墙的卡片描边、关卡背景边框、结算覆盖层描边共用它 —— 之前这三处
-    /// 各写了一套互不相同的取色，同一个游戏在不同界面是不同颜色。
-    pub(super) const fn accent(self) -> Color {
-        match self {
-            GameKind::Tank => Color::srgb(0.35, 0.78, 0.42),
-            GameKind::BombMaze => Color::srgb(0.95, 0.58, 0.24),
-            GameKind::SpaceShooter => Color::srgb(0.36, 0.72, 1.0),
-            GameKind::SuperMario => Color::srgb(0.92, 0.42, 0.30),
-            GameKind::Contra => Color::srgb(0.95, 0.36, 0.22),
-            GameKind::BubbleBobble => Color::srgb(0.90, 0.40, 0.80),
-            GameKind::MemoryMatch => Color::srgb(0.36, 0.86, 0.86),
-            GameKind::Sokoban => Color::srgb(0.96, 0.78, 0.32),
-            GameKind::Schulte => Color::srgb(0.36, 0.86, 0.70),
-            GameKind::Stroop => Color::srgb(0.90, 0.48, 0.82),
-            GameKind::Sudoku => Color::srgb(0.46, 0.55, 0.95),
-            GameKind::Sliding => Color::srgb(0.82, 0.86, 0.34),
-            GameKind::MazeRun => Color::srgb(0.45, 0.82, 0.38),
-            GameKind::LinkUp => Color::srgb(0.36, 0.76, 0.96),
-            GameKind::Simon => Color::srgb(0.98, 0.42, 0.66),
-            GameKind::SpotDiff => Color::srgb(0.99, 0.56, 0.38),
-            GameKind::Pattern => Color::srgb(0.40, 0.82, 0.90),
-            GameKind::FlashGrid => Color::srgb(0.75, 0.60, 0.98),
-            GameKind::Mirror => Color::srgb(0.95, 0.58, 0.76),
-            GameKind::GoNoGo => Color::srgb(0.45, 0.85, 0.52),
-            GameKind::Balance => Color::srgb(0.98, 0.76, 0.35),
-            GameKind::Hanoi => Color::srgb(0.90, 0.65, 0.40),
-            GameKind::LightsOut => Color::srgb(0.95, 0.87, 0.36),
-            GameKind::Coding => Color::srgb(0.38, 0.76, 0.98),
-            GameKind::Rotation => Color::srgb(0.65, 0.72, 0.98),
-            GameKind::Detective => Color::srgb(0.94, 0.57, 0.44),
         }
     }
 
@@ -366,6 +458,8 @@ pub(super) struct SaveData {
     pub(super) settings: UserSettings,
     /// 益智游戏的年龄档。放在结构尾部，后续版本继续往尾部追加。
     pub(super) age_tier: AgeTier,
+    pub(super) board_mode: BoardMode,
+    pub(super) difficulty: Difficulty,
 }
 
 impl Default for SaveData {
@@ -376,6 +470,8 @@ impl Default for SaveData {
             selected_levels: [1; SAVE_SLOTS],
             settings: UserSettings::default(),
             age_tier: AgeTier::default(),
+            board_mode: BoardMode::default(),
+            difficulty: Difficulty::default(),
         }
     }
 }
@@ -421,11 +517,21 @@ struct SaveEnvelopeV3 {
     data: SaveDataV3,
 }
 
+/// v4 的 26 个槽位和字段顺序与已发布存档一致。
 #[derive(Serialize, Deserialize)]
-struct SaveEnvelope {
+struct SaveDataV4 {
+    high_scores: [u32; 26],
+    unlocked_levels: [u8; 26],
+    selected_levels: [u8; 26],
+    settings: UserSettings,
+    age_tier: AgeTier,
+}
+
+#[derive(Serialize, Deserialize)]
+struct SaveEnvelope<T = SaveData> {
     magic: [u8; 4],
     version: u16,
-    data: SaveData,
+    data: T,
 }
 
 /// 只含定长头的视图。
@@ -478,6 +584,20 @@ impl SaveData {
         {
             let mut data = match header.version {
                 SAVE_VERSION => bincode::deserialize::<SaveEnvelope>(bytes).ok()?.data,
+                4 => {
+                    let old = bincode::deserialize::<SaveEnvelope<SaveDataV4>>(bytes)
+                        .ok()?
+                        .data;
+                    let mut data = Self {
+                        settings: old.settings,
+                        age_tier: old.age_tier,
+                        ..Self::default()
+                    };
+                    data.high_scores[..26].copy_from_slice(&old.high_scores);
+                    data.unlocked_levels[..26].copy_from_slice(&old.unlocked_levels);
+                    data.selected_levels[..26].copy_from_slice(&old.selected_levels);
+                    data
+                }
                 3 => Self::migrate_v3(bincode::deserialize::<SaveEnvelopeV3>(bytes).ok()?.data),
                 2 => Self::migrate_v2(bincode::deserialize::<SaveEnvelopeV2>(bytes).ok()?.data),
                 // 未知版本（含从更新的构建降级回来）明确拒绝，宁可回默认档也不猜。
@@ -650,12 +770,59 @@ mod save_tests {
         assert_eq!(&migrated.high_scores[..16], &old.data.high_scores);
         assert_eq!(&migrated.unlocked_levels[..16], &[3; 16]);
         assert_eq!(&migrated.selected_levels[..16], &[2; 16]);
-        assert_eq!(&migrated.high_scores[16..], &[0; 10]);
-        assert_eq!(&migrated.unlocked_levels[16..], &[1; 10]);
-        assert_eq!(&migrated.selected_levels[16..], &[1; 10]);
+        assert_eq!(&migrated.high_scores[16..], &[0; SAVE_SLOTS - 16]);
+        assert_eq!(&migrated.unlocked_levels[16..], &[1; SAVE_SLOTS - 16]);
+        assert_eq!(&migrated.selected_levels[16..], &[1; SAVE_SLOTS - 16]);
         assert_eq!(migrated.age_tier, AgeTier::Senior);
         assert_eq!(migrated.settings.music_volume, 0.3);
         assert!(SaveData::decode(&bytes[..bytes.len() - 2]).is_none());
+    }
+
+    #[test]
+    fn v4_upgrade_keeps_the_last_puzzle_and_opens_every_board_mode() {
+        let old = SaveDataV4 {
+            high_scores: std::array::from_fn(|i| i as u32 + 20),
+            unlocked_levels: [4; 26],
+            selected_levels: [3; 26],
+            settings: UserSettings {
+                music_volume: 0.4,
+                ..default()
+            },
+            age_tier: AgeTier::Senior,
+        };
+        let bytes = bincode::serialize(&SaveEnvelope {
+            magic: SAVE_MAGIC,
+            version: 4,
+            data: old,
+        })
+        .unwrap();
+        let mut data = SaveData::decode(&bytes).unwrap();
+        assert_eq!(
+            (
+                data.high_scores[25],
+                data.selected_levels[25],
+                data.unlocked_levels[25]
+            ),
+            (45, 3, 4)
+        );
+        assert_eq!(
+            (data.settings.music_volume, data.age_tier),
+            (0.4, AgeTier::Senior)
+        );
+        assert_eq!(data.board_mode, BoardMode::Learn);
+        data.board_mode = BoardMode::Computer;
+        data.difficulty = Difficulty::Expert;
+        let bytes = bincode::serialize(&SaveEnvelope {
+            magic: SAVE_MAGIC,
+            version: SAVE_VERSION,
+            data,
+        })
+        .unwrap();
+        let loaded = SaveData::decode(&bytes).unwrap();
+        assert_eq!(
+            (loaded.board_mode, loaded.difficulty),
+            (BoardMode::Computer, Difficulty::Expert)
+        );
     }
 
     #[test]
@@ -722,12 +889,13 @@ mod save_tests {
         assert_eq!(&GameKind::ALL[..8], GameKind::CLASSIC);
     }
 
-    /// `ALL` 必须是 `CLASSIC` 后接 `PUZZLE`，且 `index()` 与之一一对应。
+    /// 大厅顺序与存档下标一一对应。
     #[test]
-    fn all_is_classic_then_puzzle_and_matches_index() {
+    fn all_categories_match_save_indices() {
         let joined: Vec<GameKind> = GameKind::CLASSIC
             .iter()
             .chain(GameKind::PUZZLE.iter())
+            .chain(GameKind::BOARD.iter())
             .copied()
             .collect();
         assert_eq!(GameKind::ALL, joined.as_slice());
@@ -741,7 +909,13 @@ mod save_tests {
     fn category_routes_every_game_to_exactly_one_tab() {
         for kind in GameKind::ALL.iter().copied() {
             assert!(kind.category().games().contains(&kind));
-            assert!(!kind.category().toggled().games().contains(&kind));
+            assert_eq!(
+                GameCategory::ALL
+                    .iter()
+                    .filter(|c| c.games().contains(&kind))
+                    .count(),
+                1
+            );
         }
     }
 }
