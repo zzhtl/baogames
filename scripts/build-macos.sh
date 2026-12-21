@@ -66,8 +66,8 @@ echo "==> 编译 release 二进制"
 if [[ "$DO_UNIVERSAL" -eq 1 ]]; then
   ensure_target "x86_64-apple-darwin"
   ensure_target "aarch64-apple-darwin"
-  cargo build --release --target x86_64-apple-darwin
-  cargo build --release --target aarch64-apple-darwin
+  cargo build --release --locked --bin "$BIN_NAME" --target x86_64-apple-darwin
+  cargo build --release --locked --bin "$BIN_NAME" --target aarch64-apple-darwin
   BUILT_BIN="$ROOT/target/${BIN_NAME}-universal"
   lipo -create -output "$BUILT_BIN" \
     "$ROOT/target/x86_64-apple-darwin/release/$BIN_NAME" \
@@ -75,7 +75,7 @@ if [[ "$DO_UNIVERSAL" -eq 1 ]]; then
   echo "→ 已合成通用二进制: $(lipo -archs "$BUILT_BIN")"
 else
   ensure_target "$TARGET"
-  cargo build --release --target "$TARGET"
+  cargo build --release --locked --bin "$BIN_NAME" --target "$TARGET"
   BUILT_BIN="$ROOT/target/$TARGET/release/$BIN_NAME"
 fi
 
@@ -137,7 +137,16 @@ if [[ "$DO_DMG" -eq 1 ]]; then
   echo "==> 生成 DMG"
   DMG="$DIST/$APP_NAME.dmg"
   rm -f "$DMG"
-  hdiutil create -volname "$APP_NAME" -srcfolder "$APP_DIR" -ov -format UDZO "$DMG" >/dev/null
+  dmg_root="$(mktemp -d)"
+  trap 'rm -rf "$dmg_root"' EXIT
+  ditto "$APP_DIR" "$dmg_root/$APP_NAME.app"
+  cp "$ROOT/README.md" "$dmg_root/"
+  # 给卷元数据和复制过程留出空间，避免自动估算的镜像装不下应用。
+  payload_kib="$(du -sk "$dmg_root" | awk '{print $1}')"
+  dmg_mib=$(( (payload_kib + 1023) / 1024 + 64 ))
+  hdiutil create -volname "$APP_NAME" -fs HFS+ -size "${dmg_mib}m" \
+    -srcfolder "$dmg_root" -ov -format UDZO "$DMG"
+  hdiutil verify "$DMG"
   echo "→ $DMG"
 fi
 

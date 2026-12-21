@@ -25,7 +25,8 @@ env:
 jobs:
   linux:
     name: Linux x86_64
-    runs-on: ubuntu-latest
+    # 固定 glibc 基线，避免新版 runner 构建的程序在 Ubuntu 24.04 上无法启动。
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
