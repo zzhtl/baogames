@@ -3,8 +3,8 @@ use super::*;
 use rand::{SeedableRng, rngs::StdRng};
 
 #[test]
-fn all_ten_games_generate_valid_boards_for_both_ages_and_every_level() {
-    assert_eq!(GameKind::TRAINING.len(), 10);
+fn all_training_games_generate_valid_boards_for_both_ages_and_every_level() {
+    assert_eq!(GameKind::TRAINING, &GameKind::PUZZLE[8..]);
     let mut rng = StdRng::seed_from_u64(2741);
     for &kind in GameKind::TRAINING {
         for age in [AgeTier::Junior, AgeTier::Senior] {
@@ -12,6 +12,8 @@ fn all_ten_games_generate_valid_boards_for_both_ages_and_every_level() {
                 for _ in 0..12 {
                     let game = Challenge::new(kind, level, age, &mut rng);
                     let (cols, rows) = game.dimensions();
+                    let cursor = game.initial_cursor();
+                    assert!(cursor < cols * rows);
                     assert!(cols > 0 && rows > 0);
                     match game {
                         Challenge::Pattern(g) => {
@@ -69,6 +71,40 @@ fn all_ten_games_generate_valid_boards_for_both_ages_and_every_level() {
                         Challenge::Detective(g) => {
                             let targets = g.items.iter().filter(|&&i| i == g.target).count();
                             assert!(targets >= 3 && targets < g.items.len());
+                        }
+                        Challenge::StarTrail(g) => {
+                            assert_eq!(g.path.len(), 1);
+                            assert!(g.open[g.path[0]]);
+                            assert_eq!(g.open.iter().filter(|&&v| v).count(), g.total);
+                        }
+                        Challenge::Pipes(g) => {
+                            assert_eq!(cursor, g.start);
+                            assert!(!g.flow().1);
+                            assert_eq!(g.start % cols, 0);
+                            assert_eq!(g.end % cols, cols - 1);
+                        }
+                        Challenge::Shells(g) => {
+                            assert!(g.watching());
+                            assert!(g.swaps.len() >= 2);
+                            assert!(g.swaps.iter().all(|&(a, b)| a < b && b < cols));
+                        }
+                        Challenge::FishFocus(g) => {
+                            assert!(g.choices.contains(&g.fish[g.focus]));
+                            assert!(g.fish.iter().any(|&d| d != g.fish[g.focus]));
+                        }
+                        Challenge::FruitSort(g) => {
+                            assert!(!g.baskets[cursor].is_empty());
+                            assert!(!g.sorted());
+                            assert!(g.baskets.iter().any(Vec::is_empty));
+                            assert!(g.baskets.iter().all(|b| b.len() <= g.capacity));
+                        }
+                        Challenge::Shadows(g) => {
+                            let mut options = g.tokens.clone();
+                            options.sort();
+                            options.dedup();
+                            assert_eq!(options.len(), cols * rows);
+                            assert!(g.targets.len() < options.len());
+                            assert!(g.targets.iter().all(|&i| i < options.len()));
                         }
                     }
                 }
@@ -442,6 +478,326 @@ fn later_light_puzzles_cannot_be_solved_by_one_or_two_random_clicks() {
                         toggle_cross(&mut on, g.n, j);
                     }
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn trail_rejects_jumps_wrapping_and_revisits_and_can_undo_a_dead_end() {
+    let mut game = Challenge::StarTrail(activities::StarTrail {
+        n: 3,
+        open: vec![true, true, true, true, true, false, false, false, false],
+        total: 5,
+        path: vec![2],
+        hint: None,
+    });
+    let mut cursor = 0;
+    for action in [Action::Pick(0), Action::Pick(3), Action::Pick(5)] {
+        assert!(matches!(game.act(action, &mut cursor), Outcome::Mistake(_)));
+    }
+    game.act(Action::Move(-1, 0), &mut cursor);
+    assert!(matches!(
+        game.act(Action::Pick(2), &mut cursor),
+        Outcome::Mistake(_)
+    ));
+    game.act(Action::Secondary, &mut cursor);
+    assert!(matches!(&game, Challenge::StarTrail(g) if g.path == [2]));
+    assert_eq!(game.act(Action::Pick(9), &mut cursor), Outcome::Quiet);
+
+    let mut game = Challenge::StarTrail(activities::StarTrail {
+        n: 3,
+        open: vec![true; 9],
+        total: 9,
+        path: vec![0, 1, 4, 7],
+        hint: None,
+    });
+    game.act(Action::Primary, &mut cursor);
+    assert!(matches!(&game, Challenge::StarTrail(g) if g.hint == Some(4)));
+    game.act(Action::Secondary, &mut cursor);
+    assert!(matches!(&game, Challenge::StarTrail(g) if g.hint.is_none() && g.head() == 4));
+}
+
+#[test]
+fn trail_hints_lead_to_all_stars_and_never_move_the_turtle() {
+    let mut rng = StdRng::seed_from_u64(113);
+    for age in [AgeTier::Junior, AgeTier::Senior] {
+        for level in 1..=10 {
+            let mut game = Challenge::new(GameKind::StarTrail, level, age, &mut rng);
+            let mut cursor = 0;
+            for steps in 1.. {
+                assert_eq!(game.act(Action::Primary, &mut cursor), Outcome::Changed);
+                let Challenge::StarTrail(g) = &game else {
+                    unreachable!()
+                };
+                assert_eq!(g.path.len(), steps);
+                let next = g.hint.expect("起点和每个提示都能走通");
+                let last = steps + 1 == g.total;
+                let result = game.act(Action::Pick(next), &mut cursor);
+                if last {
+                    assert_eq!(result, Outcome::Solved);
+                    break;
+                }
+                assert_eq!(result, Outcome::Changed);
+            }
+        }
+    }
+}
+
+#[test]
+fn pipes_require_matching_ports_and_water_must_reach_every_pipe() {
+    use Direction::*;
+    let straight = Some([Left, Right]);
+    let mut game = Challenge::Pipes(activities::Pipes {
+        n: 2,
+        start: 0,
+        end: 1,
+        cells: vec![straight, Some([Up, Down]), None, None],
+    });
+    let mut cursor = 0;
+    assert!(
+        matches!(&game, Challenge::Pipes(g) if g.flow() == (vec![true, false, false, false], false))
+    );
+    assert_eq!(game.act(Action::Pick(2), &mut cursor), Outcome::Quiet);
+    assert_eq!(cursor, 0);
+    assert_eq!(game.act(Action::Pick(1), &mut cursor), Outcome::Solved);
+    if let Challenge::Pipes(g) = &mut game {
+        g.cells[2] = Some([Up, Left]);
+        assert!(!g.flow().1);
+    }
+    assert_eq!(game.act(Action::Secondary, &mut cursor), Outcome::Changed);
+    assert!(matches!(&game, Challenge::Pipes(g) if g.cells[1] == Some([Up, Down])));
+}
+
+#[test]
+fn shells_block_early_guesses_replay_the_same_swaps_and_track_the_hidden_star() {
+    let mut rng = StdRng::seed_from_u64(502);
+    for age in [AgeTier::Junior, AgeTier::Senior] {
+        for level in 1..=10 {
+            let mut game = Challenge::new(GameKind::Shells, level, age, &mut rng);
+            let Challenge::Shells(g) = &game else {
+                unreachable!()
+            };
+            let mut slots: Vec<_> = (0..g.count).collect();
+            for &(a, b) in &g.swaps {
+                slots.swap(a, b);
+            }
+            let answer = slots.iter().position(|&s| s == g.start).unwrap();
+            let wrong = (answer + 1) % g.count;
+            let swaps = g.swaps.clone();
+            let mut cursor = 0;
+            assert_eq!(game.act(Action::Pick(answer), &mut cursor), Outcome::Quiet);
+            game.tick(30.0);
+            assert_eq!(game.act(Action::Secondary, &mut cursor), Outcome::Changed);
+            assert!(matches!(&game, Challenge::Shells(g) if g.swaps == swaps && g.watching()));
+            game.tick(30.0);
+            assert!(matches!(
+                game.act(Action::Pick(wrong), &mut cursor),
+                Outcome::Mistake(_)
+            ));
+            assert_eq!(game.act(Action::Pick(answer), &mut cursor), Outcome::Quiet);
+            game.tick(30.0);
+            assert_eq!(game.act(Action::Pick(answer), &mut cursor), Outcome::Solved);
+        }
+    }
+}
+
+#[test]
+fn fish_rounds_vary_the_picture_and_never_repeat_an_answer_three_times() {
+    let mut rng = StdRng::seed_from_u64(990);
+    for age in [AgeTier::Junior, AgeTier::Senior] {
+        for level in 1..=10 {
+            let mut school = Challenge::new(GameKind::FishFocus, level, age, &mut rng);
+            let mut previous = None;
+            for _ in 0..50 {
+                let next = school.next_round(GameKind::FishFocus, level, age, &mut rng);
+                let (Challenge::FishFocus(a), Challenge::FishFocus(b)) = (&school, &next) else {
+                    unreachable!()
+                };
+                assert!(a.focus != b.focus || a.fish != b.fish);
+                if previous == Some(a.fish[a.focus]) {
+                    assert_ne!(a.fish[a.focus], b.fish[b.focus]);
+                }
+                previous = Some(a.fish[a.focus]);
+                school = next;
+            }
+        }
+    }
+}
+
+#[test]
+fn fish_follow_only_the_ring_and_shadows_require_the_exact_set() {
+    let mut rng = StdRng::seed_from_u64(381);
+    for age in [AgeTier::Junior, AgeTier::Senior] {
+        for level in 1..=10 {
+            let mut game = Challenge::new(GameKind::FishFocus, level, age, &mut rng);
+            let Challenge::FishFocus(g) = &game else {
+                unreachable!()
+            };
+            let direction = g.fish[g.focus];
+            let wrong = g.choices.iter().position(|&d| d != direction).unwrap();
+            let mut cursor = 0;
+            assert!(matches!(
+                game.act(Action::Pick(wrong), &mut cursor),
+                Outcome::Mistake(_)
+            ));
+            let (dx, dy) = direction.delta();
+            game.act(Action::Move(dx, dy), &mut cursor);
+            assert_eq!(game.act(Action::Primary, &mut cursor), Outcome::Solved);
+
+            let mut game = Challenge::new(GameKind::Shadows, level, age, &mut rng);
+            let Challenge::Shadows(g) = &game else {
+                unreachable!()
+            };
+            let targets = g.targets.clone();
+            let extra = (0..g.tokens.len()).find(|i| !targets.contains(i)).unwrap();
+            assert!(matches!(
+                game.act(Action::Secondary, &mut cursor),
+                Outcome::Mistake(_)
+            ));
+            for i in targets {
+                game.act(Action::Pick(i), &mut cursor);
+            }
+            game.act(Action::Pick(extra), &mut cursor);
+            assert!(matches!(
+                game.act(Action::Secondary, &mut cursor),
+                Outcome::Mistake(_)
+            ));
+            game.act(Action::Pick(extra), &mut cursor);
+            assert_eq!(game.act(Action::Secondary, &mut cursor), Outcome::Solved);
+        }
+    }
+}
+
+#[test]
+fn fruit_sort_rejects_mismatches_full_baskets_and_undo_restores_the_top_fruit() {
+    let mut game = Challenge::FruitSort(activities::FruitSort {
+        baskets: vec![vec![0, 1], vec![1, 0], vec![]],
+        capacity: 2,
+        held: None,
+        history: vec![],
+    });
+    let mut pick = |i| game.act(Action::Pick(i), &mut 0);
+    pick(0);
+    assert!(matches!(pick(1), Outcome::Mistake(_)));
+    pick(2);
+    pick(1);
+    assert!(matches!(pick(2), Outcome::Mistake(_)));
+    pick(0);
+    game.act(Action::Secondary, &mut 0);
+    assert!(
+        matches!(&game, Challenge::FruitSort(g) if g.baskets == [vec![0], vec![1, 0], vec![1]])
+    );
+    for i in [1, 0, 2] {
+        game.act(Action::Pick(i), &mut 0);
+    }
+    assert_eq!(game.act(Action::Pick(1), &mut 0), Outcome::Solved);
+}
+
+#[test]
+fn generated_pipes_can_be_connected_using_only_clockwise_clicks() {
+    use Direction::*;
+    let mut rng = StdRng::seed_from_u64(732);
+    for age in [AgeTier::Junior, AgeTier::Senior] {
+        for level in 1..=10 {
+            for _ in 0..16 {
+                let mut game = Challenge::new(GameKind::Pipes, level, age, &mut rng);
+                let Challenge::Pipes(board) = game.clone() else {
+                    unreachable!()
+                };
+                let mut row = board.start / board.n;
+                let mut result = Outcome::Quiet;
+                // 从每列实际占用的格子还原路线，无需知道打乱时转了哪些管子。
+                for x in 0..board.n {
+                    let mut rows: Vec<_> = (0..board.n)
+                        .filter(|y| board.cells[y * board.n + x].is_some())
+                        .collect();
+                    if rows[0] != row {
+                        rows.reverse();
+                    }
+                    assert_eq!(rows[0], row);
+                    let vertical = if row > *rows.last().unwrap() {
+                        Up
+                    } else {
+                        Down
+                    };
+                    for (i, &y) in rows.iter().enumerate() {
+                        let entry = if i == 0 {
+                            Left
+                        } else if vertical == Up {
+                            Down
+                        } else {
+                            Up
+                        };
+                        let exit = if i + 1 == rows.len() { Right } else { vertical };
+                        let at = y * board.n + x;
+                        for _ in 0..3 {
+                            let Challenge::Pipes(g) = &game else {
+                                unreachable!()
+                            };
+                            let ports = g.cells[at].unwrap();
+                            if ports.contains(&entry) && ports.contains(&exit) {
+                                break;
+                            }
+                            result = game.act(Action::Pick(at), &mut 0);
+                        }
+                        row = y;
+                    }
+                }
+                assert_eq!(result, Outcome::Solved);
+            }
+        }
+    }
+}
+
+#[test]
+fn forest_baskets_can_be_sorted_through_legal_moves_only() {
+    fn solve(
+        game: &activities::FruitSort,
+        seen: &mut std::collections::HashSet<Vec<Vec<usize>>>,
+    ) -> bool {
+        let mut key = game.baskets.clone();
+        key.sort();
+        if !seen.insert(key) {
+            return false;
+        }
+        for (from, src) in game.baskets.iter().enumerate() {
+            if src.is_empty() {
+                continue;
+            }
+            for (to, dst) in game.baskets.iter().enumerate() {
+                if from == to
+                    || dst.len() == game.capacity
+                    || (!dst.is_empty() && dst.last() != src.last())
+                {
+                    continue;
+                }
+                if dst.is_empty() && src.iter().all(|&f| f == src[0]) {
+                    continue;
+                }
+                let mut next = game.clone();
+                assert_eq!(next.pick(from, false), Outcome::Changed);
+                if next.pick(to, false) == Outcome::Solved {
+                    return true;
+                }
+                if solve(&next, seen) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    let mut rng = StdRng::seed_from_u64(191);
+    for age in [AgeTier::Junior, AgeTier::Senior] {
+        for level in 1..=10 {
+            for _ in 0..12 {
+                let Challenge::FruitSort(g) =
+                    Challenge::new(GameKind::FruitSort, level, age, &mut rng)
+                else {
+                    unreachable!()
+                };
+                assert!(g.history.is_empty());
+                assert!(solve(&g, &mut Default::default()), "{age:?} {level} {g:?}");
             }
         }
     }

@@ -1,4 +1,5 @@
-//! 十种独立题型的纯规则。生成器接收 RNG，便于固定种子验证可解性。
+//! 思维练习的纯规则。生成器接收 RNG，便于固定种子验证可解性。
+use super::activities::{FishFocus, FruitSort, Pipes, Shadows, Shells, StarTrail};
 use rand::{Rng, seq::SliceRandom};
 
 use crate::game::model::{AgeTier, GameKind};
@@ -383,6 +384,12 @@ pub(super) enum Challenge {
     Coding(Coding),
     Rotation(Rotation),
     Detective(Detective),
+    StarTrail(StarTrail),
+    Pipes(Pipes),
+    Shells(Shells),
+    FishFocus(FishFocus),
+    FruitSort(FruitSort),
+    Shadows(Shadows),
 }
 
 fn random_cells(rng: &mut impl Rng, n: usize, count: usize) -> Vec<bool> {
@@ -625,8 +632,22 @@ impl Challenge {
                     found: vec![false; cols * rows],
                 })
             }
+            GameKind::StarTrail => Self::StarTrail(StarTrail::new(junior, level, rng)),
+            GameKind::Pipes => Self::Pipes(Pipes::new(junior, level, rng)),
+            GameKind::Shells => Self::Shells(Shells::new(junior, level, rng)),
+            GameKind::FishFocus => Self::FishFocus(FishFocus::new(junior, level, rng)),
+            GameKind::FruitSort => Self::FruitSort(FruitSort::new(junior, level, rng)),
+            GameKind::Shadows => Self::Shadows(Shadows::new(junior, level, rng)),
             _ => unreachable!("only training games construct a challenge"),
         }
+    }
+
+    pub fn next_round(&self, kind: GameKind, level: u8, age: AgeTier, rng: &mut impl Rng) -> Self {
+        let mut next = Self::new(kind, level, age, rng);
+        if let (Self::FishFocus(previous), Self::FishFocus(school)) = (self, &mut next) {
+            school.vary_from(previous);
+        }
+        next
     }
 
     pub fn dimensions(&self) -> (usize, usize) {
@@ -638,7 +659,25 @@ impl Challenge {
             Self::Hanoi(_) => (3, 1),
             Self::Lights(g) => (g.n, g.n),
             Self::Detective(g) => (g.cols, g.rows),
+            Self::StarTrail(g) => (g.n, g.n),
+            Self::Pipes(g) => (g.n, g.n),
+            Self::Shells(g) => (g.count, 1),
+            Self::FishFocus(g) => (g.choices.len(), 1),
+            Self::FruitSort(g) => (g.baskets.len(), 1),
+            Self::Shadows(g) => (g.tokens.len() / 2, 2),
             _ => (1, 1),
+        }
+    }
+
+    pub fn initial_cursor(&self) -> usize {
+        match self {
+            Self::Pipes(g) => g.start,
+            Self::FruitSort(g) => g
+                .baskets
+                .iter()
+                .position(|basket| basket.windows(2).any(|pair| pair[0] != pair[1]))
+                .unwrap_or(0),
+            _ => 0,
         }
     }
 
@@ -652,6 +691,7 @@ impl Challenge {
 
     pub fn tick(&mut self, dt: f32) -> Outcome {
         match self {
+            Self::Shells(g) => g.tick(dt),
             Self::Flash(g) if g.preview > 0.0 => {
                 g.preview = (g.preview - dt).max(0.0);
                 if g.preview == 0.0 {
@@ -683,8 +723,24 @@ impl Challenge {
     }
 
     pub fn act(&mut self, action: Action, cursor: &mut usize) -> Outcome {
+        if let Self::Shells(g) = self
+            && g.watching()
+            && action != Action::Secondary
+        {
+            return Outcome::Quiet;
+        }
         match action {
             Action::Move(dx, dy) => {
+                if let Self::StarTrail(g) = self {
+                    return g.act(action);
+                }
+                if let Self::FishFocus(g) = self {
+                    let Some(i) = g.choices.iter().position(|d| d.delta() == (dx, dy)) else {
+                        return Outcome::Quiet;
+                    };
+                    *cursor = i;
+                    return Outcome::Changed;
+                }
                 if let Self::Coding(g) = self {
                     return g.append(if dx > 0 {
                         Direction::Right
@@ -722,12 +778,41 @@ impl Challenge {
                 if index >= cols * rows {
                     return Outcome::Quiet;
                 }
+                if matches!(self, Self::Pipes(g) if g.cells[index].is_none()) {
+                    return Outcome::Quiet;
+                }
                 *cursor = index;
             }
             _ => {}
         }
         let primary = action != Action::Secondary;
         match self {
+            Self::StarTrail(g) => g.act(action),
+            Self::Pipes(g) => g.twist(*cursor, primary),
+            Self::Shells(g) => g.pick(*cursor, !primary),
+            Self::FishFocus(g) if primary => {
+                if g.choices[*cursor] == g.fish[g.focus] {
+                    Outcome::Solved
+                } else {
+                    Outcome::Mistake("看看金圈里小鱼的嘴朝哪边")
+                }
+            }
+            Self::FruitSort(g) => g.pick(*cursor, !primary),
+            Self::Shadows(g) => {
+                if primary {
+                    g.marked[*cursor] = !g.marked[*cursor];
+                    Outcome::Changed
+                } else if g
+                    .marked
+                    .iter()
+                    .enumerate()
+                    .all(|(i, &on)| on == g.targets.contains(&i))
+                {
+                    Outcome::Solved
+                } else {
+                    Outcome::Mistake("还有影子没对上，看看轮廓再选一次")
+                }
+            }
             Self::Pattern(g) if primary => {
                 if g.options[*cursor] == g.answer {
                     Outcome::Solved
@@ -850,6 +935,9 @@ pub(super) fn rounds(kind: GameKind, level: u8) -> u8 {
         GameKind::FlashGrid => 2 + level / 5,
         GameKind::GoNoGo => 8 + level / 2,
         GameKind::Balance | GameKind::Rotation => 3,
+        GameKind::Shells => 2 + level / 6,
+        GameKind::FishFocus => 5 + level / 2,
+        GameKind::Shadows => 3,
         _ => 1,
     }
 }

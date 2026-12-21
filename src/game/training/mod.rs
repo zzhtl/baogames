@@ -1,4 +1,5 @@
-//! 共享交互外壳、独立规则的十款专注力与思维练习。
+//! 共享交互外壳、独立规则的专注力与思维练习。
+mod activities;
 mod logic;
 #[cfg(test)]
 mod tests;
@@ -11,7 +12,7 @@ use crate::game::model::{AgeTier, AppState, GameKind, GameSession, SaveData};
 use crate::game::pointer::GamePointer;
 use bevy::prelude::*;
 use logic::{Action, Challenge, Outcome};
-pub(super) use view::render;
+pub(super) use view::{animate_shells, render};
 
 #[derive(Resource)]
 pub(super) struct TrainingStage {
@@ -31,12 +32,13 @@ pub(super) struct TrainingStage {
 
 pub(super) fn setup_stage(commands: &mut Commands, kind: GameKind, level: u8, age: AgeTier) {
     debug_assert!(GameKind::TRAINING.contains(&kind));
+    let challenge = Challenge::new(kind, level, age, &mut rand::thread_rng());
     commands.insert_resource(TrainingStage {
         kind,
         level,
         age,
-        challenge: Challenge::new(kind, level, age, &mut rand::thread_rng()),
-        cursor: 0,
+        cursor: challenge.initial_cursor(),
+        challenge,
         started: false,
         completed: 0,
         mistakes: 0,
@@ -149,9 +151,13 @@ pub(super) fn input(
         stage.feedback = (stage.feedback - time.delta_secs()).max(0.0);
         if stage.feedback == 0.0 {
             if stage.next_round {
-                stage.challenge =
-                    Challenge::new(stage.kind, stage.level, stage.age, &mut rand::thread_rng());
-                stage.cursor = 0;
+                stage.challenge = stage.challenge.next_round(
+                    stage.kind,
+                    stage.level,
+                    stage.age,
+                    &mut rand::thread_rng(),
+                );
+                stage.cursor = stage.challenge.initial_cursor();
                 stage.next_round = false;
             }
             stage.message.clear();
@@ -244,6 +250,36 @@ fn instructions(kind: GameKind) -> (&'static str, &'static str, &'static str) {
             "选择性注意",
             "找齐与目标颜色、形状都相同的图案",
             "点击或确认标记目标，已经找到的图案会出现对勾。",
+        ),
+        GameKind::StarTrail => (
+            "路线规划",
+            "帮小龟摘齐星星，每格只能走一次",
+            "点旁边的星星或按方向键移动。只能上下左右走，迷路了可以看提示或退一步。",
+        ),
+        GameKind::Pipes => (
+            "空间推理",
+            "转动水管，让水流过每一段，浇到小花",
+            "从左边的水滴出发，点一下转动一段水管。水流到的地方会变蓝。",
+        ),
+        GameKind::Shells => (
+            "持续追踪",
+            "盯住藏星星的贝壳，等它停下再点",
+            "先看星星藏在哪个贝壳下面。贝壳会交换位置，跟丢了可以再看一遍。",
+        ),
+        GameKind::FishFocus => (
+            "抗干扰练习",
+            "金圈里的小鱼正往哪边游？",
+            "只看金圈里小鱼的嘴朝哪边。点对应的箭头，或按方向键再确认。",
+        ),
+        GameKind::FruitSort => (
+            "分类与规划",
+            "把相同的图案放在一起，每种装满一篮",
+            "点一个篮子拿起最上面的宝贝，再点空篮或顶上图案相同的篮子。点原篮可放回。",
+        ),
+        GameKind::Shadows => (
+            "轮廓辨认",
+            "找出影子里藏着的所有图案",
+            "在右边点选图案，再点一次可取消。找齐后提交，留意叠在一起的边缘。",
         ),
         _ => unreachable!("training instructions only"),
     }

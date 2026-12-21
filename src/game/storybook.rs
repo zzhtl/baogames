@@ -211,6 +211,12 @@ impl StoryArt {
         }
     }
     pub fn cover(&self, kind: GameKind, size: f32) -> Option<Sprite> {
+        if let Some(index) = collection::rush_cover(kind) {
+            return Some(self.collection.rush(index, Vec2::splat(size)));
+        }
+        if let Some(index) = collection::token_cover(kind) {
+            return Some(self.collection.token(index, size));
+        }
         if let Some(index) = collection::album_slot(kind) {
             return Some(self.collection.album(index, size));
         }
@@ -234,7 +240,8 @@ impl StoryArt {
             GameKind::BubbleBobble => &self.collection.lagoon,
             GameKind::Contra => &self.collection.jungle,
             GameKind::Tank => &self.meadow,
-            GameKind::SuperMario => return self.collection.horizon(1, size),
+            GameKind::SuperMario | GameKind::Runner => return self.collection.horizon(1, size),
+            GameKind::Kart => return self.collection.horizon(3, size),
             _ if cover_index(kind).is_some() => &self.meadow,
             _ => &self.collection.desk,
         };

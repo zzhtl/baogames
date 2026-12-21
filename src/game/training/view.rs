@@ -1,3 +1,6 @@
+mod games;
+pub(in crate::game) use games::animate_shells;
+
 use super::{
     TrainingStage, instructions,
     logic::{self, Action, Challenge, Feature},
@@ -217,12 +220,24 @@ fn controls(kind: GameKind) -> (&'static str, &'static str) {
         GameKind::LightsOut => ("翻转灯光", "撤销一步"),
         GameKind::Coding => ("运行指令", "撤销指令"),
         GameKind::Rotation => ("提交检查", ""),
+        GameKind::StarTrail => ("提示一步", "退一步"),
+        GameKind::Pipes => ("向右转", "向左转"),
+        GameKind::Shells => ("打开贝壳", "再看一遍"),
+        GameKind::FishFocus => ("确认方向", ""),
+        GameKind::FruitSort => ("拿起 / 放下", "放回 / 撤销"),
+        GameKind::Shadows => ("选择 / 取消", "提交检查"),
         _ => ("确认", "取消"),
     }
 }
 
 fn board(draw: &mut Draw, stage: &TrainingStage, session: &GameSession) {
     match &stage.challenge {
+        Challenge::StarTrail(g) => draw.star_trail(g),
+        Challenge::Pipes(g) => draw.pipes(g, stage.cursor),
+        Challenge::Shells(g) => draw.shells(g, stage.cursor),
+        Challenge::FishFocus(g) => draw.fish_focus(g, stage.cursor),
+        Challenge::FruitSort(g) => draw.fruit_sort(g, stage.cursor),
+        Challenge::Shadows(g) => draw.shadows(g, stage.cursor, stage.next_round || session.won),
         Challenge::Pattern(g) => {
             let last = g.sequence.len();
             let stride = (600. / (last + 1) as f32).min(94.);

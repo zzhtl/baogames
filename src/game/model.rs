@@ -6,12 +6,12 @@ use crate::common::constants::SAVE_FILE;
 use crate::common::settings::UserSettings;
 
 const SAVE_MAGIC: [u8; 4] = *b"BAOG";
-const SAVE_VERSION: u16 = 5;
+const SAVE_VERSION: u16 = 7;
 
-/// 存档里每个进度数组的槽位数：经典 8 款占 0..8，益智占 8..26，棋类占 26..32。
+/// 经典占 0..8 和 38..40，益智占 8..26 和 32..38，棋类保持在 26..32。
 ///
 /// 顺序是**存档兼容性契约**：前 8 槽永远是原来的经典八款，新游戏只能往后追加。
-pub(super) const SAVE_SLOTS: usize = 32;
+pub(super) const SAVE_SLOTS: usize = GameKind::ALL.len();
 
 /// 1.x 裸结构 `[u32;8] + [u8;8] + f32` 的精确长度。
 ///
@@ -26,7 +26,7 @@ pub(super) enum AppState {
     Playing,
 }
 
-/// 卡带墙的分栏。经典是原来的动作 / 射击八款，益智是面向 5-12 岁的游戏。
+/// 卡带墙的分栏，经典包含动作、射击、跑酷和竞速等玩法。
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq, Hash)]
 pub(super) enum GameCategory {
     #[default]
@@ -211,10 +211,18 @@ pub(super) enum GameKind {
     Chess,
     ChineseCheckers,
     Reversi,
+    StarTrail,
+    Pipes,
+    Shells,
+    FishFocus,
+    FruitSort,
+    Shadows,
+    Runner,
+    Kart,
 }
 
 impl GameKind {
-    /// 经典栏。顺序冻结：它同时是存档 `high_scores` 等数组的前 8 个下标。
+    /// 经典栏的前 8 款对应存档的前 8 个下标，后续游戏从末尾追加。
     pub(super) const CLASSIC: &'static [GameKind] = &[
         GameKind::Tank,
         GameKind::BombMaze,
@@ -224,9 +232,11 @@ impl GameKind {
         GameKind::BubbleBobble,
         GameKind::MemoryMatch,
         GameKind::Sokoban,
+        GameKind::Runner,
+        GameKind::Kart,
     ];
 
-    /// 益智栏，占存档槽位 8..26。
+    /// 益智栏按大厅显示顺序排列，新增游戏的存档槽位在棋类之后。
     pub(super) const PUZZLE: &'static [GameKind] = &[
         GameKind::Schulte,
         GameKind::Stroop,
@@ -246,6 +256,12 @@ impl GameKind {
         GameKind::Coding,
         GameKind::Rotation,
         GameKind::Detective,
+        GameKind::StarTrail,
+        GameKind::Pipes,
+        GameKind::Shells,
+        GameKind::FishFocus,
+        GameKind::FruitSort,
+        GameKind::Shadows,
     ];
 
     pub(super) const BOARD: &'static [GameKind] = &[
@@ -291,6 +307,14 @@ impl GameKind {
         GameKind::Chess,
         GameKind::ChineseCheckers,
         GameKind::Reversi,
+        GameKind::StarTrail,
+        GameKind::Pipes,
+        GameKind::Shells,
+        GameKind::FishFocus,
+        GameKind::FruitSort,
+        GameKind::Shadows,
+        GameKind::Runner,
+        GameKind::Kart,
     ];
 
     pub(super) const TRAINING: &[GameKind] = &[
@@ -304,6 +328,12 @@ impl GameKind {
         GameKind::Coding,
         GameKind::Rotation,
         GameKind::Detective,
+        GameKind::StarTrail,
+        GameKind::Pipes,
+        GameKind::Shells,
+        GameKind::FishFocus,
+        GameKind::FruitSort,
+        GameKind::Shadows,
     ];
 
     pub(super) fn index(self) -> usize {
@@ -340,6 +370,14 @@ impl GameKind {
             GameKind::Chess => 29,
             GameKind::ChineseCheckers => 30,
             GameKind::Reversi => 31,
+            GameKind::StarTrail => 32,
+            GameKind::Pipes => 33,
+            GameKind::Shells => 34,
+            GameKind::FishFocus => 35,
+            GameKind::FruitSort => 36,
+            GameKind::Shadows => 37,
+            GameKind::Runner => 38,
+            GameKind::Kart => 39,
         }
     }
 
@@ -387,6 +425,14 @@ impl GameKind {
             GameKind::Chess => "30 国际象棋",
             GameKind::ChineseCheckers => "31 跳棋",
             GameKind::Reversi => "32 黑白棋",
+            GameKind::StarTrail => "33 小龟摘星",
+            GameKind::Pipes => "34 水管浇花",
+            GameKind::Shells => "35 贝壳寻宝",
+            GameKind::FishFocus => "36 金圈小鱼",
+            GameKind::FruitSort => "37 森林分篮",
+            GameKind::Shadows => "38 影子拼拼",
+            GameKind::Runner => "39 小熊猫快跑",
+            GameKind::Kart => "40 山谷飞车",
         }
     }
 
@@ -424,6 +470,14 @@ impl GameKind {
             GameKind::Chess => "保护国王，调动棋子将死对手",
             GameKind::ChineseCheckers => "沿六角星棋盘搭桥，把十颗弹珠送回对面的家",
             GameKind::Reversi => "用自己的棋子夹住对手，把棋盘翻成你的颜色",
+            GameKind::StarTrail => "带小龟摘齐星星，每格只走一次",
+            GameKind::Pipes => "转动水管，让水流过每一段，浇到花朵",
+            GameKind::Shells => "盯住藏星星的贝壳，看它换到了哪里",
+            GameKind::FishFocus => "别被鱼群带跑，找出金圈小鱼的方向",
+            GameKind::FruitSort => "把相同的宝贝装满一篮，试试借用空篮",
+            GameKind::Shadows => "看看叠在一起的影子，找出藏着的图案",
+            GameKind::Runner => "换道躲石头，跳过木头，滑过横杆，跑到终点",
+            GameKind::Kart => "和三辆小车比赛，弯道漂移攒加速，冲过终点",
         }
     }
 
@@ -451,15 +505,35 @@ impl GameKind {
 pub(super) struct SelectedGame(pub(super) GameKind);
 
 #[derive(Resource, Clone, Serialize, Deserialize)]
-pub(super) struct SaveData {
-    pub(super) high_scores: [u32; SAVE_SLOTS],
-    pub(super) unlocked_levels: [u8; SAVE_SLOTS],
-    pub(super) selected_levels: [u8; SAVE_SLOTS],
+pub(super) struct SaveData<const N: usize = SAVE_SLOTS> {
+    #[serde(with = "slots")]
+    pub(super) high_scores: [u32; N],
+    #[serde(with = "slots")]
+    pub(super) unlocked_levels: [u8; N],
+    #[serde(with = "slots")]
+    pub(super) selected_levels: [u8; N],
     pub(super) settings: UserSettings,
     /// 益智游戏的年龄档。放在结构尾部，后续版本继续往尾部追加。
     pub(super) age_tier: AgeTier,
     pub(super) board_mode: BoardMode,
     pub(super) difficulty: Difficulty,
+}
+
+// serde 的数组实现只到 32 项。v6 起按序列保存，读回时仍要求对应版本的槽位数完全匹配。
+mod slots {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
+
+    pub fn serialize<T: Serialize, S: Serializer>(values: &[T], s: S) -> Result<S::Ok, S::Error> {
+        values.serialize(s)
+    }
+
+    pub fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>, const N: usize>(
+        d: D,
+    ) -> Result<[T; N], D::Error> {
+        Vec::<T>::deserialize(d)?
+            .try_into()
+            .map_err(|_| D::Error::custom("存档槽位数量不符"))
+    }
 }
 
 impl Default for SaveData {
@@ -527,6 +601,18 @@ struct SaveDataV4 {
     age_tier: AgeTier,
 }
 
+/// v5 的最后六个槽位是棋类，不能随大厅分类重新排序。
+#[derive(Deserialize)]
+struct SaveDataV5 {
+    high_scores: [u32; 32],
+    unlocked_levels: [u8; 32],
+    selected_levels: [u8; 32],
+    settings: UserSettings,
+    age_tier: AgeTier,
+    board_mode: BoardMode,
+    difficulty: Difficulty,
+}
+
 #[derive(Serialize, Deserialize)]
 struct SaveEnvelope<T = SaveData> {
     magic: [u8; 4],
@@ -584,6 +670,38 @@ impl SaveData {
         {
             let mut data = match header.version {
                 SAVE_VERSION => bincode::deserialize::<SaveEnvelope>(bytes).ok()?.data,
+                6 => {
+                    let old = bincode::deserialize::<SaveEnvelope<SaveData<38>>>(bytes)
+                        .ok()?
+                        .data;
+                    let mut data = Self {
+                        settings: old.settings,
+                        age_tier: old.age_tier,
+                        board_mode: old.board_mode,
+                        difficulty: old.difficulty,
+                        ..Self::default()
+                    };
+                    data.high_scores[..38].copy_from_slice(&old.high_scores);
+                    data.unlocked_levels[..38].copy_from_slice(&old.unlocked_levels);
+                    data.selected_levels[..38].copy_from_slice(&old.selected_levels);
+                    data
+                }
+                5 => {
+                    let old = bincode::deserialize::<SaveEnvelope<SaveDataV5>>(bytes)
+                        .ok()?
+                        .data;
+                    let mut data = Self {
+                        settings: old.settings,
+                        age_tier: old.age_tier,
+                        board_mode: old.board_mode,
+                        difficulty: old.difficulty,
+                        ..Self::default()
+                    };
+                    data.high_scores[..32].copy_from_slice(&old.high_scores);
+                    data.unlocked_levels[..32].copy_from_slice(&old.unlocked_levels);
+                    data.selected_levels[..32].copy_from_slice(&old.selected_levels);
+                    data
+                }
                 4 => {
                     let old = bincode::deserialize::<SaveEnvelope<SaveDataV4>>(bytes)
                         .ok()?
@@ -826,6 +944,88 @@ mod save_tests {
     }
 
     #[test]
+    fn v5_progress_stays_in_place_and_new_games_round_trip() {
+        let scores: [u32; 32] = std::array::from_fn(|i| 800 + i as u32);
+        let old = SaveEnvelope {
+            magic: SAVE_MAGIC,
+            version: 5,
+            data: (
+                scores,
+                [5u8; 32],
+                [3u8; 32],
+                UserSettings {
+                    music_volume: 0.25,
+                    ..default()
+                },
+                AgeTier::Senior,
+                BoardMode::Computer,
+                Difficulty::Hard,
+            ),
+        };
+        let bytes = bincode::serialize(&old).unwrap();
+        assert!(SaveData::decode(&bytes[..bytes.len() - 1]).is_none());
+        let mut data = SaveData::decode(&bytes).unwrap();
+        assert_eq!(&GameKind::ALL[26..32], GameKind::BOARD);
+        assert_eq!(&data.high_scores[..32], &scores);
+        assert_eq!((data.unlocked_levels[25], data.selected_levels[25]), (5, 3));
+        assert_eq!(data.settings.music_volume, 0.25);
+        assert_eq!(data.age_tier, AgeTier::Senior);
+        assert_eq!(data.board_mode, BoardMode::Computer);
+        assert_eq!(data.difficulty, Difficulty::Hard);
+        assert_eq!(&data.high_scores[32..], &[0; SAVE_SLOTS - 32]);
+        assert_eq!(&data.unlocked_levels[32..], &[1; SAVE_SLOTS - 32]);
+        assert_eq!(&data.selected_levels[32..], &[1; SAVE_SLOTS - 32]);
+        let last = SAVE_SLOTS - 1;
+        data.high_scores[last] = 700;
+        data.unlocked_levels[last] = 10;
+        data.selected_levels[last] = 9;
+        let bytes = bincode::serialize(&SaveEnvelope {
+            magic: SAVE_MAGIC,
+            version: SAVE_VERSION,
+            data,
+        })
+        .unwrap();
+        let loaded = SaveData::decode(&bytes).unwrap();
+        assert_eq!(loaded.high_scores[last], 700);
+        assert_eq!(loaded.unlocked_levels[last], 10);
+        assert_eq!(loaded.selected_levels[last], 9);
+        assert!(SaveData::decode(&bytes[..bytes.len() - 1]).is_none());
+    }
+
+    #[test]
+    fn v6_keeps_all_38_games_and_settings_and_rejects_wrong_lengths() {
+        let scores: Vec<u32> = (100..138).collect();
+        let encode = |levels: usize| {
+            bincode::serialize(&SaveEnvelope {
+                magic: SAVE_MAGIC,
+                version: 6,
+                data: (
+                    &scores,
+                    vec![7u8; levels],
+                    vec![5u8; 38],
+                    UserSettings::default(),
+                    AgeTier::Senior,
+                    BoardMode::Computer,
+                    Difficulty::Hard,
+                ),
+            })
+            .unwrap()
+        };
+        assert!(SaveData::decode(&encode(37)).is_none());
+        assert!(SaveData::decode(&encode(40)).is_none());
+        let data = SaveData::decode(&encode(38)).unwrap();
+        assert_eq!(&data.high_scores[..38], &scores);
+        assert_eq!(GameKind::Shadows.index(), 37);
+        assert_eq!((data.unlocked_levels[37], data.selected_levels[37]), (7, 5));
+        assert_eq!(&data.high_scores[38..], &[0, 0]);
+        assert_eq!(&data.unlocked_levels[38..], &[1, 1]);
+        assert_eq!(&data.selected_levels[38..], &[1, 1]);
+        assert_eq!(data.age_tier, AgeTier::Senior);
+        assert_eq!(data.board_mode, BoardMode::Computer);
+        assert_eq!(data.difficulty, Difficulty::Hard);
+    }
+
+    #[test]
     fn v2_save_migrates_into_the_first_eight_slots() {
         let migrated = SaveData::decode(&v2_bytes(v2_sample())).expect("v2 save should migrate");
         assert_eq!(&migrated.high_scores[..8], &[11, 22, 33, 44, 55, 66, 77, 88]);
@@ -874,7 +1074,7 @@ mod save_tests {
     #[test]
     fn classic_slots_are_frozen() {
         assert_eq!(
-            GameKind::CLASSIC,
+            &GameKind::CLASSIC[..8],
             &[
                 GameKind::Tank,
                 GameKind::BombMaze,
@@ -886,20 +1086,20 @@ mod save_tests {
                 GameKind::Sokoban,
             ]
         );
-        assert_eq!(&GameKind::ALL[..8], GameKind::CLASSIC);
+        assert_eq!(&GameKind::ALL[..8], &GameKind::CLASSIC[..8]);
     }
 
-    /// 大厅顺序与存档下标一一对应。
+    /// 分栏和存档包含同一组游戏，只有 ALL 的顺序与槽位一一对应。
     #[test]
     fn all_categories_match_save_indices() {
-        let joined: Vec<GameKind> = GameKind::CLASSIC
+        let mut joined: Vec<GameKind> = GameKind::CLASSIC
             .iter()
             .chain(GameKind::PUZZLE.iter())
             .chain(GameKind::BOARD.iter())
             .copied()
             .collect();
+        joined.sort_by_key(|kind| kind.index());
         assert_eq!(GameKind::ALL, joined.as_slice());
-        assert!(GameKind::ALL.len() <= SAVE_SLOTS);
         for (slot, kind) in GameKind::ALL.iter().copied().enumerate() {
             assert_eq!(kind.index(), slot, "{} 的槽位对不上", kind.title());
         }

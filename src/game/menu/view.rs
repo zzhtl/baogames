@@ -632,6 +632,8 @@ fn stage_options(view: &mut View, save: &SaveData, selected: GameKind, ui: &Menu
             GameKind::BubbleBobble => "左键发射，点右侧下一颗或右键换球",
             GameKind::MemoryMatch => "点两张牌，找出一样的图案",
             GameKind::Sokoban => "点身边的格子走一步，点箱子推一下",
+            GameKind::Runner => "点跑道换道，点跳跃或滑行躲障碍",
+            GameKind::Kart => "按住左键转向，右键漂移，点加速冲刺",
             _ => "通关后自动解锁下一关",
         };
         view.label(tip, 848.0, 494.0, 17.0, storybook::PINE);

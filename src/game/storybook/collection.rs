@@ -10,6 +10,7 @@ pub const PLATFORM: &[u8] = include_bytes!("../../../assets/storybook/collection
 pub const RANGERS: &[u8] = include_bytes!("../../../assets/storybook/collection/rangers.png");
 pub const TOKENS: &[u8] = include_bytes!("../../../assets/storybook/collection/tokens.png");
 const ALBUMS: &[u8] = include_bytes!("../../../assets/storybook/collection/albums.png");
+const RUSH: &[u8] = include_bytes!("../../../assets/storybook/collection/rush.png");
 
 // 角色会由开局、刷怪、复活等系统分别生成。固定图集句柄让所有入口共用一份材质。
 const VEHICLE_SHEET: Handle<Image> = uuid_handle!("d79f949b-f908-4c5d-9bd7-f0420e41adb9");
@@ -87,11 +88,34 @@ pub(super) fn album_slot(kind: GameKind) -> Option<usize> {
         _ => return None,
     })
 }
+
+pub(super) fn token_cover(kind: GameKind) -> Option<usize> {
+    use GameKind::*;
+    Some(match kind {
+        StarTrail => 8,
+        Pipes => 14,
+        Shells => 7,
+        FishFocus => 11,
+        FruitSort => 0,
+        Shadows => 3,
+        _ => return None,
+    })
+}
+
+pub(super) fn rush_cover(kind: GameKind) -> Option<usize> {
+    match kind {
+        GameKind::Runner => Some(15),
+        GameKind::Kart => Some(14),
+        _ => None,
+    }
+}
+
 #[derive(Clone)]
 pub(in crate::game) struct CollectionArt {
     forms: Handle<Image>,
     albums: Handle<Image>,
     tokens: Handle<Image>,
+    rush: Handle<Image>,
     tools: Handle<Image>,
     cards: [Handle<Image>; 3],
     pub desk: Handle<Image>,
@@ -120,6 +144,7 @@ impl CollectionArt {
             cards: std::array::from_fn(|state| texture(world, card_paper(state).into())),
             albums: embedded(world, ALBUMS),
             tokens: embedded(world, TOKENS),
+            rush: embedded(world, RUSH),
             desk: embedded(
                 world,
                 include_bytes!("../../../assets/storybook/collection/atelier.jpg"),
@@ -182,6 +207,14 @@ impl CollectionArt {
     }
     pub fn token(&self, index: usize, size: f32) -> Sprite {
         Self::sticker(&self.tokens, index, 6, 120, Vec2::splat(size))
+    }
+    pub fn rush(&self, index: usize, size: Vec2) -> Sprite {
+        let side = 1254.0 / 4.0;
+        let origin = Vec2::new((index % 4) as f32, (index / 4) as f32) * side;
+        Sprite {
+            rect: Some(Rect::from_corners(origin + 2.0, origin + (side - 2.0))),
+            ..StoryArt::picture(&self.rush, size)
+        }
     }
     pub fn vehicle(index: usize, size: Vec2) -> Sprite {
         Self::sticker(&VEHICLE_SHEET, index, 4, 128, size)
@@ -273,13 +306,20 @@ mod tests {
     fn every_game_has_its_own_cover() {
         let slots: HashSet<_> = GameKind::ALL
             .iter()
-            .map(
-                |&kind| match (super::super::cover_index(kind), album_slot(kind)) {
-                    (Some(slot), None) => (false, slot),
-                    (None, Some(slot)) if slot < 23 => (true, slot),
+            .map(|&kind| {
+                match (
+                    super::super::cover_index(kind),
+                    album_slot(kind),
+                    token_cover(kind),
+                    rush_cover(kind),
+                ) {
+                    (Some(slot), None, None, None) => (0, slot),
+                    (None, Some(slot), None, None) if slot < 23 => (1, slot),
+                    (None, None, Some(slot), None) if slot < TOKEN_NAMES.len() => (2, slot),
+                    (None, None, None, Some(slot @ 14..=15)) => (3, slot),
                     _ => panic!("封面映射有误 {kind:?}"),
-                },
-            )
+                }
+            })
             .collect();
         assert_eq!(slots.len(), GameKind::ALL.len());
     }

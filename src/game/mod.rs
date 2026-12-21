@@ -17,6 +17,7 @@ mod model;
 mod overlay;
 mod pointer;
 pub mod puzzle;
+mod rush;
 pub mod schulte;
 pub mod simon;
 pub mod sliding;
@@ -121,6 +122,25 @@ pub fn run() {
         pointer::sample
             .after(ActionInputSet)
             .run_if(in_state(AppState::Playing)),
+    )
+    .add_systems(
+        PreUpdate,
+        rush::sample
+            .after(pointer::sample)
+            .run_if(in_state(AppState::Playing))
+            .run_if(resource_exists::<rush::RushStage>),
+    )
+    .add_systems(
+        FixedUpdate,
+        rush::step
+            .run_if(in_state(AppState::Playing))
+            .run_if(resource_exists::<rush::RushStage>),
+    )
+    .add_systems(
+        Update,
+        (rush::render, rush::hud)
+            .run_if(in_state(AppState::Playing))
+            .run_if(resource_exists::<rush::RushStage>),
     )
     .add_systems(
         PreUpdate,
@@ -564,6 +584,7 @@ pub fn run() {
         (
             training::input.after(pause_and_result_input),
             training::render,
+            training::animate_shells,
         )
             .chain()
             .run_if(in_state(AppState::Playing))
@@ -617,6 +638,8 @@ fn setup_game(
     font: Res<UiFont>,
     canvas: Res<PixelCanvasConfig>,
     bubble_assets: Res<bubble_shooter::BubbleAssets>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<ColorMaterial>>,
     camera_q: Query<Entity, With<InGameCamera>>,
     mut music: MessageWriter<PlayMusic>,
 ) {
@@ -636,8 +659,8 @@ fn setup_game(
     music.write(PlayMusic(match selected.0 {
         GameKind::Tank => MusicKind::Tank,
         GameKind::BombMaze => MusicKind::BombMaze,
-        GameKind::SpaceShooter => MusicKind::SpaceShooter,
-        GameKind::SuperMario => MusicKind::SuperMario,
+        GameKind::SpaceShooter | GameKind::Kart => MusicKind::SpaceShooter,
+        GameKind::SuperMario | GameKind::Runner => MusicKind::SuperMario,
         GameKind::Contra => MusicKind::Contra,
         GameKind::BubbleBobble => MusicKind::BubbleShooter,
         GameKind::MemoryMatch => MusicKind::MemoryMatch,
@@ -651,8 +674,10 @@ fn setup_game(
         GameKind::Simon => MusicKind::Simon,
         GameKind::SpotDiff => MusicKind::SpotDiff,
         GameKind::Pattern | GameKind::Mirror | GameKind::Balance | GameKind::Rotation => MusicKind::Sudoku,
-        GameKind::FlashGrid => MusicKind::MemoryMatch,
-        GameKind::GoNoGo | GameKind::Detective => MusicKind::Schulte,
+        GameKind::FlashGrid | GameKind::Shells | GameKind::Shadows => MusicKind::MemoryMatch,
+        GameKind::GoNoGo | GameKind::Detective | GameKind::FishFocus => MusicKind::Schulte,
+        GameKind::StarTrail => MusicKind::MazeRun,
+        GameKind::Pipes | GameKind::FruitSort => MusicKind::LinkUp,
         GameKind::Hanoi | GameKind::LightsOut | GameKind::Coding => MusicKind::Sokoban,
         GameKind::Xiangqi
         | GameKind::Go
@@ -674,7 +699,10 @@ fn setup_game(
         commands.entity(hud_root).insert(ChildOf(camera));
     }
 
-    if !matches!(selected.0, GameKind::SuperMario | GameKind::Contra) {
+    if !matches!(
+        selected.0,
+        GameKind::SuperMario | GameKind::Contra | GameKind::Runner | GameKind::Kart
+    ) {
         art.backdrop(&mut commands, selected.0, canvas.display_mode.world_width());
     }
 
@@ -722,6 +750,18 @@ fn setup_game(
             memory_match::setup_stage(&mut commands, &font, &art, hud_root, level)
         }
         GameKind::Sokoban => sokoban::setup_stage(&mut commands, &font, &art, hud_root, level),
+        kind @ (GameKind::Runner | GameKind::Kart) => rush::setup_stage(
+            &mut commands,
+            &font,
+            &art,
+            hud_root,
+            kind,
+            level,
+            &save.settings.bindings[0],
+            canvas.display_mode.world_width(),
+            &mut meshes,
+            &mut materials,
+        ),
         // 益智八款多收一个年龄档：决定起始网格、限时与干扰强度。
         GameKind::Schulte => {
             schulte::setup_stage(&mut commands, &font, &art, hud_root, level, save.age_tier)
@@ -898,6 +938,7 @@ fn cleanup_stage_resources(mut commands: Commands) {
     commands.remove_resource::<simon::SimonStage>();
     commands.remove_resource::<spotdiff::SpotDiffStage>();
     commands.remove_resource::<training::TrainingStage>();
+    commands.remove_resource::<rush::RushStage>();
     commands.remove_resource::<board::BoardStage>();
     commands.remove_resource::<pointer::GamePointer>();
     commands.remove_resource::<crate::common::input::ArrowShortcuts>();

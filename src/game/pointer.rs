@@ -139,7 +139,7 @@ pub(super) fn navigation(
     }
     let (x, y) = match kind {
         Tank | SpaceShooter | BubbleBobble => (236.0, -244.0),
-        SuperMario => (267.0, 241.0),
+        SuperMario | Runner | Kart => (267.0, 241.0),
         Contra => (267.0, 246.0),
         _ => (-65.0, 234.0),
     };

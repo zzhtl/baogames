@@ -56,6 +56,7 @@ enum Step {
     CheckAge { toggled: bool },
     CheckState(AppState),
     CheckPaused(bool),
+    CheckRunner,
     CheckRespawn,
     CheckBomb {
         lit: usize,
@@ -743,6 +744,46 @@ fn script_for(scene: &str) -> Option<Script> {
             .enter(GameKind::Balance, 1)
             .wait(8)
             .shot("collection_intro"),
+        "collection_runner_jump" => {
+            // 第十关的前三排分别在 3.5、5.2、6.9 秒。用键盘换道、鼠标跳跃和滑行。
+            let mut s = Script::default().goto_menu();
+            s.0.push(Step::SetDisplay(DisplayMode::Widescreen16x9));
+            s = s
+                .enter(GameKind::Runner, 10)
+                .wait(8)
+                .click_world(0., 160.)
+                .tap(InputAction::Left)
+                .wait(268)
+                .click_world(212., -237.)
+                .wait(20)
+                .shot("collection_runner_jump")
+                .wait(70)
+                .click_world(301., -237.)
+                .wait(50);
+            s.0.push(Step::CheckRunner);
+            s = s.tap(InputAction::Start);
+            s.0.push(Step::CheckPaused(true));
+            s = s.tap(InputAction::Start);
+            s.0.push(Step::CheckPaused(false));
+            s.0.push(Step::SetDisplay(DisplayMode::Classic4x3));
+            s
+        }
+        "collection_kart_wide" => {
+            let mut s = Script::default().goto_menu();
+            s.0.push(Step::SetDisplay(DisplayMode::Widescreen16x9));
+            s = s
+                .enter(GameKind::Kart, 10)
+                .wait(8)
+                .tap(InputAction::Primary)
+                .wait(36)
+                .click_world(257., -237.)
+                .wait(45)
+                .tap(InputAction::Reset)
+                .wait(5)
+                .shot("collection_kart_wide");
+            s.0.push(Step::SetDisplay(DisplayMode::Classic4x3));
+            s
+        }
         "game_bomb_maze" => game_scene(GameKind::BombMaze, "game_bomb_maze"),
         "game_space_shooter" => {
             let mut s = Script::default()
@@ -778,6 +819,46 @@ fn script_for(scene: &str) -> Option<Script> {
         "game_bubble" => game_scene(GameKind::BubbleBobble, "game_bubble"),
         "game_memory" => game_scene(GameKind::MemoryMatch, "game_memory"),
         "game_sokoban" => game_scene(GameKind::Sokoban, "game_sokoban"),
+        "game_runner" => Script::default()
+            .goto_menu()
+            .enter(GameKind::Runner, 1)
+            .wait(6)
+            .tap(InputAction::Primary)
+            .wait(62)
+            .click_world(-165., -140.)
+            .wait(18)
+            .shot("game_runner"),
+        "game_kart" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .enter(GameKind::Kart, 1)
+                .wait(6)
+                .click_world(0., 160.)
+                .wait(104);
+            s.0.extend([
+                Step::Press(InputAction::Right),
+                Step::Press(InputAction::Primary),
+                Step::Wait(15),
+            ]);
+            s = s.shot("game_kart");
+            s.0.extend([
+                Step::Release(InputAction::Right),
+                Step::Release(InputAction::Primary),
+            ]);
+            s
+        }
+        "menu_classic_page2" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .wait(6)
+                .click(100., 218.)
+                .click(586., 218.)
+                .click(120., 280.);
+            s.0.push(Step::CheckSelection(GameKind::Runner));
+            s = s.click(520., 280.);
+            s.0.push(Step::CheckSelection(GameKind::Kart));
+            s.shot("menu_classic_page2")
+        }
         "game_schulte" => game_scene(GameKind::Schulte, "game_schulte"),
         "game_stroop" => game_scene(GameKind::Stroop, "game_stroop"),
         "game_sudoku" => {
@@ -816,6 +897,42 @@ fn script_for(scene: &str) -> Option<Script> {
         "game_rotation_senior" => training_scene(GameKind::Rotation, AgeTier::Senior, "game_rotation_senior"),
         "game_detective_junior" => training_scene(GameKind::Detective, AgeTier::Junior, "game_detective_junior"),
         "game_detective_senior" => training_scene(GameKind::Detective, AgeTier::Senior, "game_detective_senior"),
+        "game_trail_junior" => {
+            training_scene(GameKind::StarTrail, AgeTier::Junior, "game_trail_junior")
+        }
+        "game_trail_senior" => {
+            training_scene(GameKind::StarTrail, AgeTier::Senior, "game_trail_senior")
+        }
+        "game_pipes_junior" => {
+            training_scene(GameKind::Pipes, AgeTier::Junior, "game_pipes_junior")
+        }
+        "game_pipes_senior" => {
+            training_scene(GameKind::Pipes, AgeTier::Senior, "game_pipes_senior")
+        }
+        "game_shells_junior" => {
+            training_scene(GameKind::Shells, AgeTier::Junior, "game_shells_junior")
+        }
+        "game_shells_senior" => {
+            training_scene(GameKind::Shells, AgeTier::Senior, "game_shells_senior")
+        }
+        "game_fish_junior" => {
+            training_scene(GameKind::FishFocus, AgeTier::Junior, "game_fish_junior")
+        }
+        "game_fish_senior" => {
+            training_scene(GameKind::FishFocus, AgeTier::Senior, "game_fish_senior")
+        }
+        "game_sort_junior" => {
+            training_scene(GameKind::FruitSort, AgeTier::Junior, "game_sort_junior")
+        }
+        "game_sort_senior" => {
+            training_scene(GameKind::FruitSort, AgeTier::Senior, "game_sort_senior")
+        }
+        "game_shadows_junior" => {
+            training_scene(GameKind::Shadows, AgeTier::Junior, "game_shadows_junior")
+        }
+        "game_shadows_senior" => {
+            training_scene(GameKind::Shadows, AgeTier::Senior, "game_shadows_senior")
+        }
         "menu_puzzle_page2" => {
             let mut s = Script::default().goto_menu().wait(6).click(100.0, 218.0)
                 .click(240.0, 218.0).click(586.0, 218.0).click(120.0, 280.0);
@@ -827,6 +944,10 @@ fn script_for(scene: &str) -> Option<Script> {
                 .click(240.0, 218.0).key(KeyCode::PageDown).key(KeyCode::PageDown)
                 .click(520.0, 280.0);
             s.0.push(Step::CheckSelection(GameKind::Detective));
+            s = s.click(120.0, 376.0);
+            s.0.push(Step::CheckSelection(GameKind::StarTrail));
+            s = s.click(520.0, 568.0);
+            s.0.push(Step::CheckSelection(GameKind::Shadows));
             s = s.shot("menu_puzzle_page3").key(KeyCode::Tab);
             s.0.push(Step::CheckSelection(GameKind::Reversi));
             s
@@ -928,9 +1049,20 @@ const COLLECTION_SCENES: &[&str] = &[
     "game_coding_senior",
     "game_rotation_senior",
     "game_detective_junior",
+    "game_trail_junior",
+    "game_pipes_senior",
+    "game_shells_junior",
+    "game_fish_senior",
+    "game_sort_senior",
+    "game_shadows_senior",
+    "game_runner",
+    "game_kart",
 ];
 const ALL_SCENES: &[&str] = &[
     "menu_library",
+    "menu_classic_page2",
+    "game_runner",
+    "game_kart",
     "menu_stage",
     "menu_settings",
     "menu_controls",
@@ -983,6 +1115,18 @@ const ALL_SCENES: &[&str] = &[
     "game_rotation_senior",
     "game_detective_junior",
     "game_detective_senior",
+    "game_trail_junior",
+    "game_trail_senior",
+    "game_pipes_junior",
+    "game_pipes_senior",
+    "game_shells_junior",
+    "game_shells_senior",
+    "game_fish_junior",
+    "game_fish_senior",
+    "game_sort_junior",
+    "game_sort_senior",
+    "game_shadows_junior",
+    "game_shadows_senior",
     "game_hanoi_mouse_win",
     "game_flash_recall",
     "game_hanoi_wide",
@@ -1016,6 +1160,8 @@ const ALL_SCENES: &[&str] = &[
     "collection_ranger",
     "collection_bubbles",
     "collection_intro",
+    "collection_runner_jump",
+    "collection_kart_wide",
 ];
 
 #[derive(Resource)]
@@ -1070,7 +1216,10 @@ impl Plugin for CapturePlugin {
                     "boards" => name.starts_with("board_"),
                     "collection" => {
                         COLLECTION_SCENES.contains(&name)
-                            || matches!(name, "menu_library" | "menu_puzzle_page3")
+                            || matches!(
+                                name,
+                                "menu_library" | "menu_classic_page2" | "menu_puzzle_page3"
+                            )
                     }
                     "collection_checks" => {
                         name.starts_with("collection_")
@@ -1269,6 +1418,12 @@ fn drive_capture(
             }
             Step::CheckPaused(paused) => {
                 assert_eq!(session.as_ref().expect("已进入对局").paused, *paused);
+            }
+            Step::CheckRunner => {
+                let game = session.as_ref().expect("已进入跑酷");
+                assert_eq!(game.kind, GameKind::Runner);
+                assert_eq!(game.lives, 3, "换道、跳跃和滑行都应成功");
+                assert!(game.score >= 110 + 9 * 25, "已跑完前三排并收齐星星");
             }
             Step::CheckResult { won } => {
                 let result = session.as_ref().expect("result needs a session");
