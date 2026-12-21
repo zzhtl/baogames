@@ -28,11 +28,15 @@ pub fn schulte_input(
     if stage.wrong_clock == 0.0 {
         stage.wrong_cell = None;
     }
+    let clicked = controls.take_cell(stage.layout);
+    if let Some((col, row)) = clicked {
+        stage.cursor = crate::game::puzzle::grid::GridCursor::new(col, row);
+    }
     stage.cursor.tick(dt);
 
     let (cols, rows) = (stage.layout.cols, stage.layout.rows);
     // 舒尔特是纯视觉搜索，光标绕边界回卷比撞墙停住更省按键。
-    if stage.cursor.advance(&mut controls, cols, rows, true) {
+    if clicked.is_none() && stage.cursor.advance(&mut controls, cols, rows, true) {
         sfx.write(PlaySfx(SfxKind::MenuMove));
     }
 
@@ -43,7 +47,7 @@ pub fn schulte_input(
         return;
     }
 
-    if !controls.take_primary() {
+    if !controls.take_primary() && clicked.is_none() {
         return;
     }
     let (col, row) = (stage.cursor.col, stage.cursor.row);

@@ -146,3 +146,33 @@ fn non_goal_wall_corner_is_reported_as_dead() {
     assert!(box_in_dead_corner(&stage, (1, 1)));
     assert!(!box_in_dead_corner(&stage, (3, 2)), "目标格不是死角");
 }
+
+#[test]
+fn every_level_has_a_playable_solution() {
+    let solutions = [
+        "rrr",
+        "uu",
+        "rrrrlllddldrrr",
+        "lurrdruuurul",
+        "luudrrdruulull",
+        "dluuuulurrrddldluudrruull",
+        "lluurrllddrrruuudlllluurdduuurrdr",
+        "lluulurdrrluldddrrrruuurullrdddluu",
+        "drruulllrurdruulullldddrruldlduuu",
+        "ruurruurullrddllddlluulurdrudrrdruu",
+    ];
+    for (index, lines) in LEVELS.iter().enumerate() {
+        let mut stage = make_stage(lines);
+        for ch in solutions[index].chars() {
+            let dir = match ch {
+                'u' => (0, -1),
+                'd' => (0, 1),
+                'l' => (-1, 0),
+                'r' => (1, 0),
+                _ => unreachable!(),
+            };
+            assert!(try_move(&mut stage, dir), "第 {} 关发生阻挡", index + 1);
+        }
+        assert!(stage.all_boxes_done(), "第 {} 关未完成", index + 1);
+    }
+}

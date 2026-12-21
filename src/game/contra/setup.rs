@@ -192,8 +192,8 @@ fn spawn_hud(commands: &mut Commands, font: &UiFont, art: &StoryArt, hud_root: E
     let top_y = ARENA_H * 0.5 - 24.0;
     let panel = art.plaque(
         commands,
-        Vec2::new(0.0, top_y),
-        Vec2::new(682.0, 37.0),
+        Vec2::new(-77.0, top_y),
+        Vec2::new(528.0, 37.0),
         storybook::PINE,
         storybook::INK,
         0.0,
@@ -210,21 +210,21 @@ fn spawn_hud(commands: &mut Commands, font: &UiFont, art: &StoryArt, hud_root: E
         ),
         (
             "得分 0",
-            Vec2::new(-139.0, top_y),
+            Vec2::new(-150.0, top_y),
             18.0,
             storybook::HONEY,
             ContraHudKind::Score,
         ),
         (
             "第 1 关",
-            Vec2::new(0.0, top_y),
+            Vec2::new(-43.0, top_y),
             18.0,
             Color::srgb(1.0, 1.0, 1.0),
             ContraHudKind::World,
         ),
         (
             "x3",
-            Vec2::new(110.0, top_y),
+            Vec2::new(40.0, top_y),
             18.0,
             Color::srgb(1.0, 1.0, 1.0),
             ContraHudKind::Lives,
@@ -270,12 +270,12 @@ fn spawn_hud(commands: &mut Commands, font: &UiFont, art: &StoryArt, hud_root: E
     }
 
     for i in 0..4 {
-        let icon_off = Vec2::new(140.0 + i as f32 * 14.0, top_y);
+        let icon_off = Vec2::new(68.0 + i as f32 * 14.0, top_y);
         spawn_life_icon(commands, hud_root, icon_off, 0.2, i);
     }
 
     // 当前武器指示：白色底框 + 武器色块 + 字母
-    let weapon_off = Vec2::new(280.0, top_y);
+    let weapon_off = Vec2::new(157.0, top_y);
     commands.spawn((
         Sprite::from_color(Color::srgb(1.0, 1.0, 1.0), Vec2::new(20.0, 20.0)),
         Transform::from_translation(weapon_off.extend(0.1)),

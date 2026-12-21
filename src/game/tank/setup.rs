@@ -32,7 +32,7 @@ pub fn setup_stage(
     spawn_map(commands, art, level);
     spawn_hud(commands, font, art, hud_root, level);
     spawn_mode_select_ui(commands, font, art, bindings);
-    art.arcade_controls(commands, font, hud_root, bindings, "守住鹰徽基地");
+    art.arcade_controls(commands, font, hud_root, bindings, "按住左键移动并开火");
 
     commands.insert_resource(TankStage {
         remaining_to_spawn: STAGE_TOTAL_ENEMIES,
@@ -49,6 +49,21 @@ pub fn setup_stage(
         mode_selected: false,
         freeze_timer: 0.0,
     });
+}
+
+const MODES: [(InputAction, f32, &str); 2] = [
+    (InputAction::Primary, -36.0, "单人出发"),
+    (InputAction::Secondary, -77.0, "双人合作"),
+];
+const MODE_SIZE: Vec2 = Vec2::new(218.0, 33.0);
+
+pub(super) fn mode_at(pos: Vec2) -> Option<InputAction> {
+    MODES.into_iter().find_map(|(action, y, _)| {
+        let center = Vec2::new(PLAY_OFFSET_X, PLAY_OFFSET_Y + y);
+        Rect::from_center_size(center, MODE_SIZE)
+            .contains(pos)
+            .then_some(action)
+    })
 }
 
 fn spawn_mode_select_ui(
@@ -88,13 +103,10 @@ fn spawn_mode_select_ui(
         ModeSelectUi,
     )
     .insert(GameEntity);
-    for (action, y, label) in [
-        (InputAction::Primary, -36.0, "单人出发"),
-        (InputAction::Secondary, -77.0, "双人合作"),
-    ] {
+    for (action, y, label) in MODES {
         let pos = center + Vec2::Y * y;
         commands.spawn((
-            art.rounded(Vec2::new(218.0, 33.0), storybook::PINE),
+            art.rounded(MODE_SIZE, storybook::PINE),
             Transform::from_translation(pos.extend(5.5)),
             ModeSelectUi,
             GameEntity,
@@ -149,7 +161,7 @@ fn spawn_play_field(commands: &mut Commands, art: &StoryArt) {
 }
 
 fn spawn_map(commands: &mut Commands, art: &StoryArt, level: u8) {
-    let map = &STAGE_MAPS[(level.max(1) as usize - 1) % STAGE_MAPS.len()];
+    let map = &STAGE_MAPS[usize::from(level).clamp(1, STAGE_MAPS.len()) - 1];
     for (row, line) in map.iter().enumerate() {
         for (col, ch) in line.chars().enumerate() {
             let row = row as i32;
@@ -478,21 +490,37 @@ pub fn spawn_bullet(
     power: u8,
     owner: Entity,
 ) {
-    let color = match side {
-        TankSide::Player => Color::srgb(1.0, 0.95, 0.55),
-        TankSide::Enemy => Color::srgb(1.0, 0.5, 0.35),
+    let (edge, core, size) = match side {
+        TankSide::Player => (
+            Color::srgb(0.02, 0.34, 0.45),
+            Color::srgb(0.48, 1.0, 1.0),
+            Vec2::new(8.0, 13.0),
+        ),
+        TankSide::Enemy => (
+            Color::srgb(0.80, 0.12, 0.06),
+            Color::srgb(1.0, 0.86, 0.30),
+            Vec2::splat(10.0),
+        ),
     };
+    let bullet = commands
+        .spawn((
+            Sprite::from_color(edge, size),
+            Transform::from_translation(pos.extend(Z_BULLET))
+                .with_rotation(Quat::from_rotation_z(dir.rotation())),
+            BulletFC {
+                side,
+                dir,
+                power,
+                owner: Some(owner),
+            },
+            Velocity(dir.vec() * speed),
+            GameEntity,
+        ))
+        .id();
     commands.spawn((
-        Sprite::from_color(color, Vec2::splat(BULLET_SIZE)),
-        Transform::from_translation(pos.extend(Z_BULLET)),
-        BulletFC {
-            side,
-            dir,
-            power,
-            owner: Some(owner),
-        },
-        Velocity(dir.vec() * speed),
-        GameEntity,
+        Sprite::from_color(core, size - Vec2::splat(4.0)),
+        Transform::from_xyz(0.0, 0.0, 0.05),
+        ChildOf(bullet),
     ));
 }
 

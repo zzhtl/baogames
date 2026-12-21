@@ -168,7 +168,7 @@ fn painted_sprite(game: &str, name: &str) -> Option<(RgbaImage, Vec2)> {
         ("tank", "armor") => (vehicle(5), 33.0),
         ("tank", "brick") => (tile(TileArt::Brick), 16.4),
         ("tank", "bush") => (tile(TileArt::Hedge), 32.0),
-        ("space", "player" | "ship") => (vehicle(6), ss::SHIP_PLAYER.size.y + 3.0),
+        ("space", "player" | "ship") => (vehicle(6), ss::SHIP_PLAYER.size.y),
         ("space", name) => {
             let (i, size) = match name {
                 "scout" => (7, ss::ENEMY_SCOUT.size),

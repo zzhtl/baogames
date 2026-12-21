@@ -1,28 +1,16 @@
 use bevy::prelude::*;
 
 use crate::common::audio::{PlaySfx, SfxKind};
-use crate::common::input::ActionState;
 use crate::common::render::set_text;
 use crate::game::model::{GameKind, GameSession, SaveData};
+use crate::game::puzzle::{PuzzleControls, grid::GridLayout};
 
 use super::components::*;
 use super::constants::*;
-use super::resources::{MemoryControls, MemoryStage};
-
-pub fn memory_sample_input(
-    actions: Res<ActionState>,
-    session: Res<GameSession>,
-    mut controls: ResMut<MemoryControls>,
-) {
-    if session.kind != GameKind::MemoryMatch || session.paused || session.finished {
-        controls.clear();
-        return;
-    }
-    controls.sample(&actions);
-}
+use super::resources::MemoryStage;
 
 pub fn memory_input(
-    mut controls: ResMut<MemoryControls>,
+    mut controls: ResMut<PuzzleControls>,
     time: Res<Time>,
     mut session: ResMut<GameSession>,
     mut stage: ResMut<MemoryStage>,
@@ -39,8 +27,7 @@ pub fn memory_input(
     }
     if stage.preview_timer > 0.0 {
         stage.preview_timer = (stage.preview_timer - dt).max(0.0);
-        controls.take_move();
-        controls.take_flip();
+        controls.clear();
         if stage.preview_timer <= 0.0 {
             stage.message = "开始配对！".to_string();
             stage.message_clock = 0.9;
@@ -99,10 +86,14 @@ pub fn memory_input(
         }
     }
 
-    // 光标移动
-    let (dc, dr) = controls.take_move().unwrap_or((0, 0));
-    let col = stage.cursor_col + dc;
-    let row = stage.cursor_row + dr;
+    let cell = controls.take_cell(GridLayout {
+        origin: stage.origin,
+        cell_size: stage.cell_size,
+        cols: stage.cols as i32,
+        rows: stage.rows as i32,
+    });
+    let (dc, dr) = controls.take_dir().unwrap_or((0, 0));
+    let (col, row) = cell.unwrap_or((stage.cursor_col + dc, stage.cursor_row + dr));
     let (prev_col, prev_row) = (stage.cursor_col, stage.cursor_row);
     stage.cursor_col = col.clamp(0, stage.cols as i32 - 1);
     stage.cursor_row = row.clamp(0, stage.rows as i32 - 1);
@@ -110,7 +101,7 @@ pub fn memory_input(
         sfx.write(PlaySfx(SfxKind::MenuMove));
     }
 
-    let pressed = controls.take_flip();
+    let pressed = controls.take_primary() || cell.is_some();
     // 等待对比期间禁止翻牌
     if stage.second_pick.is_some() {
         return;

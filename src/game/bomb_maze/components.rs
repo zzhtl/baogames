@@ -147,7 +147,6 @@ pub struct BMPlayer {
     pub remote: bool,
     pub place_cd: f32,
     pub detonate_cd: f32,
-    pub walking_off: Vec<Entity>,
     pub invuln: f32,
     pub facing: Dir4,
     pub moving: bool,
@@ -166,7 +165,6 @@ impl BMPlayer {
             remote: false,
             place_cd: 0.0,
             detonate_cd: 0.0,
-            walking_off: Vec::new(),
             invuln: BM_INVULN_TIME,
             facing: Dir4::Down,
             moving: false,
@@ -214,6 +212,7 @@ pub struct BMSoftWall {
 
 #[derive(Component)]
 pub struct BMPowerup {
+    pub fresh: bool,
     pub kind: PowerupKind,
 }
 
@@ -238,13 +237,27 @@ pub enum BMHud {
     Stage,
     Time,
     Score,
+    Mode(usize),
     P1Lives,
     P2Lives,
     Enemies,
+    Lamps,
     Status,
     P1Power,
     P2Power,
 }
+
+#[derive(Component)]
+pub struct RemoteButton;
+
+#[derive(Component)]
+pub struct JoinButton;
+
+#[derive(Component)]
+pub struct Lamp(pub usize);
+
+#[derive(Component)]
+pub struct BlastWarning;
 
 #[cfg(test)]
 mod tests {

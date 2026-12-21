@@ -53,6 +53,8 @@ pub fn mario_physics(
 
     let g = if player.jumping && player.vel.y > 0.0 {
         JUMP_HOLD_GRAVITY
+    } else if player.vel.y > 0.0 {
+        JUMP_RELEASE_GRAVITY
     } else {
         GRAVITY
     };
@@ -78,15 +80,26 @@ pub fn mario_physics(
         })
         .collect();
     let shapes: Vec<Solid_> = solids.iter().map(|(_, s)| *s).collect();
-    let resolved = resolve(tr.translation.truncate(), p_size, player.vel, dt, &shapes);
+    // 按平台上一帧的顶面判断承载。先同步平台位移，再做碰撞，
+    // 否则平台下行时会比刚开始下落的玩家快，导致落地状态隔帧丢失。
+    let mut start = tr.translation.truncate();
+    if player.on_ground {
+        for s in &shapes {
+            if s.delta == Vec2::ZERO {
+                continue;
+            }
+            let relative = start - (s.center - s.delta);
+            let half = (p_size + s.size) * 0.5;
+            if relative.x.abs() < half.x && (relative.y - half.y).abs() < 0.01 {
+                start += s.delta;
+                break;
+            }
+        }
+    }
+    let resolved = resolve(start, p_size, player.vel, dt, &shapes);
     let mut pos = resolved.pos;
     player.vel = resolved.vel;
     player.on_ground = resolved.on_ground;
-    // 站在移动平台上要跟着走。`last_dx/last_dy` 之前全库没有任何消费者，
-    // 所以平台是从人脚下滑走的，人还会因此嵌进平台再被横向弹开。
-    if let Some(i) = resolved.ground {
-        pos += solids[i].1.delta;
-    }
     let hit_above = resolved
         .ceiling
         .map(|i| (solids[i].0, solids[i].1.center));

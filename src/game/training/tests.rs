@@ -48,7 +48,15 @@ fn all_ten_games_generate_valid_boards_for_both_ages_and_every_level() {
                         Challenge::Lights(g) => assert!(g.on.iter().any(|&on| on)),
                         Challenge::Coding(g) => {
                             assert!(!g.blocked[0] && !g.blocked[g.n * g.n - 1]);
-                            assert!(find_route(&g.blocked, g.n).is_some());
+                            let path = find_route(&g.blocked, g.n).unwrap();
+                            assert!(path.len() <= g.n * 2 + 4);
+                            if level >= 3 {
+                                let turns = path.windows(2).filter(|p| p[0] != p[1]).count();
+                                assert!(turns >= 2, "第 {level} 关还能贴边直走");
+                            }
+                            if level >= 8 {
+                                assert!(path.len() > 2 * (g.n - 1), "后期需要绕行");
+                            }
                         }
                         Challenge::Rotation(g) => {
                             assert_ne!(g.target, g.current);
@@ -217,8 +225,9 @@ fn hanoi_validates_disk_sizes_and_undoes_moves() {
 fn coding_executes_generated_routes_and_catches_collisions() {
     let mut rng = StdRng::seed_from_u64(73);
     for n in 4..=6 {
-        for _ in 0..80 {
-            let (blocked, program) = coding_board(&mut rng, n, 0.4);
+        for i in 0..80 {
+            let level = i % if n == 4 { 5 } else { 10 } + 1;
+            let (blocked, program) = coding_board(&mut rng, n, 0.4, level);
             let mut game = Coding {
                 n,
                 blocked,
@@ -342,4 +351,98 @@ fn rotation_buttons_and_keyboard_can_reach_the_target() {
     ));
     game.act(Action::Pick(0), &mut 0);
     assert_eq!(game.act(Action::Primary, &mut 0), Outcome::Solved);
+}
+
+#[test]
+fn balance_levels_require_combinations_even_when_a_heavy_piece_exists() {
+    let mut rng = StdRng::seed_from_u64(271);
+    for age in [AgeTier::Junior, AgeTier::Senior] {
+        for level in 1..=10 {
+            for _ in 0..32 {
+                let Challenge::Balance(g) = Challenge::new(GameKind::Balance, level, age, &mut rng)
+                else {
+                    unreachable!()
+                };
+                let min = (1u32..1 << g.weights.len())
+                    .filter(|&mask| {
+                        g.weights
+                            .iter()
+                            .enumerate()
+                            .filter(|(i, _)| mask & (1 << i) != 0)
+                            .map(|(_, w)| u16::from(*w))
+                            .sum::<u16>()
+                            == g.target
+                    })
+                    .map(u32::count_ones)
+                    .min();
+                let wanted = if age.is_junior() {
+                    [2, 2, 2, 3, 3, 3, 3, 4, 4, 4]
+                } else {
+                    [2, 3, 3, 3, 4, 4, 4, 5, 5, 5]
+                };
+                assert_eq!(
+                    min,
+                    Some(wanted[level as usize - 1]),
+                    "level {level}, {g:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn late_patterns_include_repeated_shapes_and_no_fixed_numeric_answer_rank() {
+    let mut rng = StdRng::seed_from_u64(97);
+    let mut repeat = false;
+    let mut ranks = std::collections::HashSet::new();
+    for level in 4..=10 {
+        for _ in 0..12 {
+            let Challenge::Pattern(figures) =
+                Challenge::new(GameKind::Pattern, level, AgeTier::Junior, &mut rng)
+            else {
+                unreachable!()
+            };
+            repeat |= figures.sequence.windows(2).any(|pair| pair[0] == pair[1]);
+            let Challenge::Pattern(numbers) =
+                Challenge::new(GameKind::Pattern, level, AgeTier::Senior, &mut rng)
+            else {
+                unreachable!()
+            };
+            ranks.insert(
+                numbers
+                    .options
+                    .iter()
+                    .filter(|&&n| n < numbers.answer)
+                    .count(),
+            );
+        }
+    }
+    assert!(repeat);
+    assert_eq!(ranks.len(), 4);
+}
+
+#[test]
+fn later_light_puzzles_cannot_be_solved_by_one_or_two_random_clicks() {
+    let mut rng = StdRng::seed_from_u64(555);
+    for age in [AgeTier::Junior, AgeTier::Senior] {
+        for level in 5..=10 {
+            for _ in 0..24 {
+                let Challenge::Lights(g) =
+                    Challenge::new(GameKind::LightsOut, level, age, &mut rng)
+                else {
+                    unreachable!()
+                };
+                for i in 0..g.on.len() {
+                    let mut on = g.on.clone();
+                    toggle_cross(&mut on, g.n, i);
+                    assert!(on.contains(&true), "level {level}");
+                    for j in i + 1..g.on.len() {
+                        toggle_cross(&mut on, g.n, j);
+                        assert!(on.contains(&true), "level {level}");
+                        toggle_cross(&mut on, g.n, j);
+                    }
+                }
+            }
+        }
+    }
 }

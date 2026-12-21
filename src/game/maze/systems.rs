@@ -27,6 +27,7 @@ pub fn maze_input(
 
     if controls.take_reset() {
         stage.player = stage.start;
+        stage.destination = None;
         stage.message = "回到起点".to_string();
         stage.message_clock = 1.0;
         sfx.write(PlaySfx(SfxKind::Flip));
@@ -36,16 +37,54 @@ pub fn maze_input(
     controls.take_secondary();
 
     let buffered = controls.take_dir();
-    let immediate = buffered.is_some();
-    let Some(dir) = buffered.or_else(|| controls.held_dir()) else {
-        return;
-    };
+    let clicked = controls.take_cell(stage.layout);
+    let keyboard = buffered.or_else(|| controls.held_dir());
+    if keyboard.is_some() {
+        stage.destination = None;
+    } else if let Some((x, y)) = clicked {
+        stage.destination = None;
+        if (x, y) == stage.player {
+            return;
+        }
+        if !stage.is_visible(x, y)
+            || stage.is_wall(x, y)
+            || (x != stage.player.0 && y != stage.player.1)
+        {
+            stage.message = "点同一直线上的路口".to_string();
+            stage.message_clock = 1.1;
+            return;
+        }
+        stage.destination = Some((x, y));
+    }
+    let immediate = buffered.is_some() || clicked.is_some();
     if !immediate && stage.move_cd > 0.0 {
         return;
     }
+    let Some(dir) = keyboard.or_else(|| {
+        stage
+            .destination
+            .map(|(x, y)| ((x - stage.player.0).signum(), (y - stage.player.1).signum()))
+    }) else {
+        return;
+    };
 
     let (nc, nr) = (stage.player.0 + dir.0, stage.player.1 + dir.1);
+    if let Some(index) = stage.locked_gate((nc, nr)) {
+        stage.destination = None;
+        stage.message = if index == 0 {
+            "蓝门锁住了，找蓝色圆钮"
+        } else {
+            "橙门锁住了，找橙色方钮"
+        }
+        .to_string();
+        stage.message_clock = 1.0;
+        if immediate {
+            sfx.write(PlaySfx(SfxKind::Deny));
+        }
+        return;
+    }
     if stage.is_wall(nc, nr) {
+        stage.destination = None;
         // 撞墙时缩短冷却，长按贴着墙拐弯才跟手。
         stage.move_cd = MOVE_COOLDOWN * 0.5;
         if immediate {
@@ -55,7 +94,14 @@ pub fn maze_input(
     }
     stage.player = (nc, nr);
     stage.steps += 1;
-    stage.move_cd = MOVE_COOLDOWN;
+    stage.move_cd = if buffered.is_some() {
+        REPEAT_DELAY
+    } else {
+        MOVE_COOLDOWN
+    };
+    if stage.destination == Some(stage.player) {
+        stage.destination = None;
+    }
     if let Some(index) = stage.index(nc, nr) {
         if stage.visited[index] {
             stage.backtracks += 1;
@@ -64,6 +110,18 @@ pub fn maze_input(
         }
     }
 
+    if let Some(index) = stage.switches.iter().position(|s| s.pad == stage.player) {
+        stage.active = Some(index);
+        stage.message = if index == 0 {
+            "蓝门打开了！"
+        } else {
+            "橙门打开了！"
+        }
+        .to_string();
+        stage.message_clock = 1.2;
+        sfx.write(PlaySfx(SfxKind::Flip));
+        return;
+    }
     if stage.key == Some((nc, nr)) && !stage.has_key {
         stage.has_key = true;
         stage.message = "拿到钥匙了！".to_string();
@@ -143,13 +201,21 @@ pub fn maze_marker_sync(
 pub fn maze_fog_sync(
     session: Res<GameSession>,
     stage: Res<MazeStage>,
-    mut tiles: Query<(&MazeTile, &mut Visibility, Has<MazeKey>)>,
+    mut tiles: Query<(
+        &MazeTile,
+        &mut Visibility,
+        Has<MazeKey>,
+        Option<&MazeBarrier>,
+    )>,
 ) {
-    if session.kind != GameKind::MazeRun || (stage.fog_radius.is_none() && !stage.has_key) {
+    if session.kind != GameKind::MazeRun {
         return;
     }
-    for (tile, mut visibility, key) in &mut tiles {
-        let target = if stage.is_visible(tile.col, tile.row) && !(key && stage.has_key) {
+    for (tile, mut visibility, key, gate) in &mut tiles {
+        let target = if stage.is_visible(tile.col, tile.row)
+            && !(key && stage.has_key)
+            && !gate.is_some_and(|g| stage.active == Some(g.0))
+        {
             Visibility::Inherited
         } else {
             Visibility::Hidden
@@ -171,7 +237,12 @@ pub fn maze_check_finish(
     let idx = session.kind.index();
     if stage.is_cleared() {
         let time_bonus = (stage.time_left * 2.0) as u32;
-        let penalty = stage.backtracks * BACKTRACK_PENALTY;
+        // 钥匙和按钮都在尽头，必要的折返不扣分。
+        let penalty = if stage.key.is_some() {
+            0
+        } else {
+            stage.backtracks * BACKTRACK_PENALTY
+        };
         session.score += (100 + time_bonus).saturating_sub(penalty);
         session.finished = true;
         session.won = true;
@@ -246,12 +317,8 @@ pub fn maze_hud_update(
             ""
         } else if stage.message_clock > 0.0 {
             stage.message.as_str()
-        } else if stage.fog_radius.is_some() {
-            "沿脚印探路"
-        } else if !stage.exit_open() {
-            "找到金钥匙，再去拱门"
         } else {
-            "走到打开的拱门"
+            stage.hint()
         };
         set_text(&mut t, value);
     }

@@ -9,7 +9,7 @@ use crate::game::puzzle::PuzzleControls;
 
 use super::components::*;
 use super::constants::*;
-use super::link::{apply_gravity, find_path, has_any_move, reshuffle};
+use super::link::{compact, ensure_move, find_path, has_any_move, reshuffle};
 use super::palette;
 use super::resources::LinkupStage;
 
@@ -37,10 +37,14 @@ pub fn linkup_input(
             stage.path.clear();
         }
     }
+    let clicked = controls.take_cell(stage.layout);
+    if let Some((col, row)) = clicked {
+        stage.cursor = crate::game::puzzle::grid::GridCursor::new(col, row);
+    }
     stage.cursor.tick(dt);
 
     let (cols, rows) = (stage.cols, stage.rows);
-    if stage.cursor.advance(&mut controls, cols, rows, true) {
+    if clicked.is_none() && stage.cursor.advance(&mut controls, cols, rows, true) {
         sfx.write(PlaySfx(SfxKind::MenuMove));
     }
 
@@ -54,7 +58,7 @@ pub fn linkup_input(
         }
         return;
     }
-    if !controls.take_primary() {
+    if !controls.take_primary() && clicked.is_none() {
         return;
     }
 
@@ -99,15 +103,15 @@ pub fn linkup_input(
         }
     }
     stage.selected = None;
+    let shift = stage.next_shift();
     stage.pairs_left = stage.pairs_left.saturating_sub(1);
     stage.streak += 1;
     stage.best_streak = stage.best_streak.max(stage.streak);
     session.score += hit_score(stage.streak);
     sfx.write(PlaySfx(SfxKind::Match));
 
-    if stage.gravity {
-        apply_gravity(&mut stage.tiles, cols, rows);
-    }
+    compact(&mut stage.tiles, cols, rows, shift);
+    stage.message_clock = 0.;
     spawn_path(&mut commands, &stage, &path);
     stage.path = path;
     stage.path_clock = PATH_SHOW_TIME;
@@ -121,13 +125,8 @@ pub fn linkup_input(
 fn shuffle_board(stage: &mut LinkupStage, sfx: &mut MessageWriter<PlaySfx>, message: &str) {
     let mut rng = rand::thread_rng();
     let (cols, rows) = (stage.cols, stage.rows);
-    // 洗到有解为止；棋盘很小，最多几次就成。
-    for _ in 0..64 {
-        reshuffle(&mut stage.tiles, &mut rng);
-        if stage.is_cleared() || has_any_move(&stage.tiles, cols, rows) {
-            break;
-        }
-    }
+    reshuffle(&mut stage.tiles, &mut rng);
+    ensure_move(&mut stage.tiles, cols, rows);
     stage.selected = None;
     stage.shuffles += 1;
     stage.streak = 0;
@@ -290,10 +289,12 @@ pub fn linkup_hud_update(
         );
     }
     if let Ok(mut t) = msg.single_mut() {
-        let value = if stage.message_clock > 0.0 && !session.finished {
+        let value = if session.finished {
+            ""
+        } else if stage.message_clock > 0. {
             stage.message.as_str()
         } else {
-            ""
+            stage.next_shift().hint()
         };
         set_text(&mut t, value);
     }

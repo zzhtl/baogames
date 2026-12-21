@@ -6,17 +6,17 @@
 
 use bevy::prelude::*;
 
-use crate::common::constants::{ARENA_H, ARENA_W, FONT_BODY, FONT_TITLE, Z_OVERLAY, Z_OVERLAY_PANEL, Z_OVERLAY_TEXT};
+use crate::common::constants::{ARENA_H, ARENA_W, Z_OVERLAY, Z_OVERLAY_PANEL};
 use crate::common::pixel_canvas::InGameCamera;
-use crate::common::px::px;
-use crate::common::theme::{ACCENT, BORDER, DANGER, SCRIM, SURFACE, TEXT_MUTED};
-use bevy::text::FontHinting;
+use crate::common::theme::SCRIM;
 
-use crate::common::render::{UiFont, pixel_font};
+use super::hud::hud_text;
+use super::pointer;
+use crate::common::render::UiFont;
 
 use super::model::GameSession;
 use super::storybook::{self, StoryArt};
-use crate::common::settings::{InputAction, InputBindings, PlayerSlot};
+use crate::common::settings::{InputAction, InputBindings};
 
 #[derive(Component)]
 pub(super) struct OverlayEntity;
@@ -46,29 +46,17 @@ pub(super) fn overlay_kind(session: &GameSession) -> Option<OverlayKind> {
     }
 }
 
-/// 标题 / 副标题（游戏自己的结果细节）/ 按键提示，文案全中文统一。
+/// 标题 / 副标题（游戏自己的结果细节）/ 主按钮，文案全中文统一。
 pub(super) fn overlay_texts(
     kind: OverlayKind,
     status: &str,
     has_next_level: bool,
 ) -> (&'static str, String, &'static str) {
     match kind {
-        OverlayKind::Paused => ("已暂停", String::new(), "开始键 继续 · 返回键 卡带墙"),
-        OverlayKind::Won if has_next_level => (
-            "关卡完成",
-            status.to_string(),
-            "开始键 下一关 · 返回键 卡带墙",
-        ),
-        OverlayKind::Won => ("通关", status.to_string(), "开始键 再来一次 · 返回键 卡带墙"),
-        OverlayKind::Lost => ("游戏结束", status.to_string(), "开始键 重试 · 返回键 卡带墙"),
-    }
-}
-
-fn accent(kind: OverlayKind) -> Color {
-    match kind {
-        OverlayKind::Paused => Color::srgb(0.45, 0.62, 0.92),
-        OverlayKind::Won => ACCENT,
-        OverlayKind::Lost => DANGER,
+        OverlayKind::Paused => ("已暂停", String::new(), "继续"),
+        OverlayKind::Won if has_next_level => ("关卡完成", status.to_string(), "下一关"),
+        OverlayKind::Won => ("通关", status.to_string(), "再来一次"),
+        OverlayKind::Lost => ("游戏结束", status.to_string(), "重试"),
     }
 }
 
@@ -89,7 +77,7 @@ pub(super) fn overlay_sync(
     }
     *shown = target;
     for e in &existing {
-        commands.entity(e).despawn();
+        commands.entity(e).try_despawn();
     }
     let (Some(kind), Some(session)) = (target, session) else {
         return;
@@ -98,23 +86,30 @@ pub(super) fn overlay_sync(
         return;
     };
 
-    let spawn = |commands: &mut Commands, bundle: (Sprite, Transform)| {
-        commands
-            .spawn((bundle.0, bundle.1, OverlayEntity, ChildOf(camera)))
-            .id()
-    };
-
-    // 半透明全屏遮罩：放大 1.6 倍防止 AutoMin 适配后露边
-    // 遮罩铺满：16:9 世界比 4:3 宽，用 1.6 倍保证两种比例下都盖满
-    spawn(
+    let root = commands
+        .spawn((
+            Transform::from_xyz(0.0, 0.0, Z_OVERLAY_PANEL),
+            Visibility::default(),
+            OverlayEntity,
+            ChildOf(camera),
+        ))
+        .id();
+    commands.spawn((
+        Sprite::from_color(SCRIM, Vec2::new(ARENA_W, ARENA_H)),
+        Transform::from_xyz(0.0, 0.0, Z_OVERLAY - Z_OVERLAY_PANEL),
+        ChildOf(root),
+    ));
+    let panel = art.plaque(
         &mut commands,
-        (
-            Sprite::from_color(SCRIM, Vec2::new(ARENA_W * 1.6, ARENA_H * 1.6)),
-            Transform::from_xyz(0.0, 0.0, Z_OVERLAY),
-        ),
+        Vec2::ZERO,
+        Vec2::new(464.0, 246.0),
+        storybook::CREAM,
+        storybook::EDGE,
+        0.0,
     );
+    commands.entity(panel).insert(ChildOf(root));
     let has_next_level = session.won && session.level < session.kind.max_level();
-    let (title, detail, hint) = overlay_texts(kind, &session.status, has_next_level);
+    let (title, detail, label) = overlay_texts(kind, &session.status, has_next_level);
     if let Some(cover) = art.cover(session.kind, 58.0) {
         let cover = match (kind, session.kind) {
             (OverlayKind::Won, super::model::GameKind::Sokoban) => {
@@ -125,81 +120,44 @@ pub(super) fn overlay_sync(
             }
             _ => cover,
         };
-        let size = Vec2::new(448.0, 216.0);
-        for (pos, sprite, z) in [
-            (
-                Vec2::new(0.0, -3.0),
-                art.rounded(size + Vec2::splat(5.0), storybook::EDGE),
-                Z_OVERLAY_PANEL,
-            ),
-            (
-                Vec2::ZERO,
-                art.rounded(size, storybook::CREAM),
-                Z_OVERLAY_PANEL + 0.05,
-            ),
-            (Vec2::new(0.0, 66.0), cover, Z_OVERLAY_PANEL + 0.2),
-        ] {
-            spawn(
+        commands.spawn((cover, Transform::from_xyz(0.0, 81.0, 0.4), ChildOf(root)));
+    }
+    let start = bindings.0[0].binding(InputAction::Start).keyboard.label();
+    let hint = format!("{start} {label}    ·    Esc 回大厅");
+    for (text, y, size, color) in [
+        (title, 32.0, 30.0, storybook::INK),
+        (detail.as_str(), -6.0, 17.0, storybook::MUTED),
+        (hint.as_str(), -98.0, 14.0, storybook::MUTED),
+    ] {
+        if !text.is_empty() {
+            hud_text(
                 &mut commands,
-                (sprite, Transform::from_translation(pos.extend(z))),
+                &font,
+                root,
+                text,
+                Vec2::Y * y,
+                size,
+                color,
+                (),
             );
         }
-        let keys = &bindings.0[PlayerSlot::One.index()];
-        let hint = hint
-            .replace("开始键", keys.binding(InputAction::Start).keyboard.label())
-            .replace("返回键", keys.binding(InputAction::Back).keyboard.label());
-        for (value, y, size, color) in [
-            (title, 20.0, 32.0, storybook::INK),
-            (detail.as_str(), -20.0, 18.0, storybook::MUTED),
-            (hint.as_str(), -70.0, 17.0, storybook::PINE),
-        ] {
-            if !value.is_empty() {
-                commands.spawn((
-                    Text2d::new(value),
-                    pixel_font(&font, size),
-                    FontHinting::Enabled,
-                    TextColor(color),
-                    Transform::from_xyz(0.0, y, Z_OVERLAY_TEXT),
-                    OverlayEntity,
-                    ChildOf(camera),
-                ));
-            }
-        }
-        return;
     }
-    // 面板：accent 描边 + 深色填充。尺寸按画布像素给，描边正好 1 像素。
-    let panel_size = Vec2::new(px(204.0), px(64.0));
-    spawn(
-        &mut commands,
-        (
-            Sprite::from_color(accent(kind), panel_size),
-            Transform::from_xyz(0.0, 0.0, Z_OVERLAY_PANEL),
-        ),
-    );
-    spawn(
-        &mut commands,
-        (
-            Sprite::from_color(SURFACE, panel_size - Vec2::splat(BORDER * 2.0)),
-            Transform::from_xyz(0.0, 0.0, Z_OVERLAY_PANEL + 0.1),
-        ),
-    );
-
-    let mut spawn_text = |value: &str, y: f32, size: f32, color: Color| {
-        commands.spawn((
-            Text2d::new(value),
-            pixel_font(&font, size),
-            FontHinting::Enabled,
-            TextColor(color),
-            Transform::from_xyz(0.0, y, Z_OVERLAY_TEXT),
-            OverlayEntity,
-            ChildOf(camera),
-        ));
-    };
-    spawn_text(title, px(15.0), FONT_TITLE, accent(kind));
-    if !detail.is_empty() {
-        spawn_text(&detail, px(-5.0), FONT_BODY, TEXT_MUTED);
+    for (x, text, action) in [
+        (-91.0, "回大厅", InputAction::Back),
+        (91.0, label, InputAction::Start),
+    ] {
+        let id = pointer::button(
+            &mut commands,
+            &art,
+            &font,
+            root,
+            Vec2::new(x, -56.0),
+            162.0,
+            text,
+            action,
+        );
+        commands.entity(id).insert(OverlayEntity);
     }
-    spawn_text(hint, px(-21.0), FONT_BODY, TEXT_MUTED);
 }
 
 #[cfg(test)]

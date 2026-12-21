@@ -31,3 +31,6 @@ pub struct MazeScoreHud;
 /// 底栏右侧：瞬时提示。
 #[derive(Component)]
 pub struct MazeMessage;
+
+#[derive(Component)]
+pub struct MazeBarrier(pub usize);

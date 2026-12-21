@@ -9,13 +9,24 @@ use crate::common::settings::{InputAction, PlayerSlot};
 #[derive(Resource, Default)]
 pub struct BubbleControls {
     aim_axis: f32,
+    pub mouse_aim: Option<f32>,
     fire_buffer_ticks: u8,
+    pub swap: bool,
 }
 
 impl BubbleControls {
     pub fn sample(&mut self, actions: &ActionState) {
+        self.swap |= actions.just_pressed(PlayerSlot::One, InputAction::Secondary);
         self.aim_axis = actions.movement(PlayerSlot::One).x;
         if actions.just_pressed(PlayerSlot::One, InputAction::Primary) {
+            self.fire_buffer_ticks = 8;
+        }
+    }
+
+    pub fn aim_at(&mut self, pos: Vec2, shoot: bool) {
+        use super::constants::{CANNON_X, CANNON_Y};
+        self.mouse_aim = Some((pos.x - CANNON_X).atan2(pos.y - CANNON_Y));
+        if shoot {
             self.fire_buffer_ticks = 8;
         }
     }

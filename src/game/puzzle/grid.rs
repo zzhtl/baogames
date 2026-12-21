@@ -6,20 +6,16 @@ use crate::common::px::WORLD_PER_PX;
 
 use super::controls::PuzzleControls;
 
-/// 棋盘可用区域（世界单位）。
-///
-/// 宽度上界取 660 而不是推箱子的 880：1 画布像素 = 3 世界单位，880 世界单位
-/// 折合 293 画布像素，比 4:3 画布的 240 还宽。推箱子只是因为关卡都足够高、
-/// 实际被高度上界挡住才没出屏；益智游戏有 21×15 迷宫、左右双图这类宽扁版面，
-/// 必须用真正安全的上界（660 世界单位 = 220 画布像素，左右各留 10 像素边距）。
+/// 4:3 画布宽 720 世界单位，两侧各留 30 给棋盘边框和背景。
 pub const BOARD_W: f32 = 660.0;
 /// 上下各有一条 15 画布像素的 HUD 通栏，中间留给棋盘的高度。
 pub const BOARD_H: f32 = 380.0;
 /// 棋盘中心相对屏幕中心的下移量，给顶栏让位。
 pub const BOARD_CENTER_Y: f32 = -20.0;
 
-/// 长按移动节奏：首次响应立即；之后每过这么多秒走一格。与推箱子手感一致。
-pub const MOVE_COOLDOWN: f32 = 0.13;
+/// 首次按下立即走一步，留足松手时间后再连续走。
+pub const REPEAT_DELAY: f32 = 0.38;
+pub const MOVE_COOLDOWN: f32 = 0.18;
 
 /// 一个自适应大小、居中摆放的矩形网格。
 #[derive(Clone, Copy, Debug)]
@@ -67,6 +63,12 @@ impl GridLayout {
             self.origin.x + col as f32 * self.cell_size,
             self.origin.y - row as f32 * self.cell_size,
         )
+    }
+
+    pub fn cell_at(&self, point: Vec2) -> Option<(i32, i32)> {
+        let offset = (point - self.origin) * Vec2::new(1.0, -1.0) / self.cell_size;
+        let cell = (offset + Vec2::splat(0.5)).floor().as_ivec2();
+        self.contains(cell.x, cell.y).then_some((cell.x, cell.y))
     }
 
     pub fn contains(&self, col: i32, row: i32) -> bool {
@@ -131,7 +133,11 @@ impl GridCursor {
             return false;
         }
         let (col, row) = step_clamped(self.col, self.row, (dx, dy), cols, rows, wrap);
-        self.cooldown = MOVE_COOLDOWN;
+        self.cooldown = if immediate {
+            REPEAT_DELAY
+        } else {
+            MOVE_COOLDOWN
+        };
         if col == self.col && row == self.row {
             return false;
         }

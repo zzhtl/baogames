@@ -40,57 +40,40 @@ pub fn spawn_brick(commands: &mut Commands, art: &StoryArt, center: Vec2) {
 pub fn spawn_question(
     commands: &mut Commands,
     art: &StoryArt,
+    font: &crate::common::render::UiFont,
     center: Vec2,
     content: QuestionContent,
 ) {
-    let entity = commands
-        .spawn((
-            art.rounded(Vec2::splat(TILE), COLOR_QUESTION),
-            Transform::from_translation(center.extend(Z_TILE)),
-            Solid {
-                size: Vec2::splat(TILE),
-            },
-            QuestionBlock {
-                used: false,
-                bump_t: 0.0,
-                base_y: center.y,
-                content,
-                spawn_done: false,
-            },
-            GameEntity,
-        ))
-        .id();
-    commands
-        .spawn((
-            Sprite::from_color(COLOR_QUESTION_DARK, Vec2::new(TILE, 4.0)),
-            Transform::from_translation(Vec3::new(0.0, TILE * 0.5 - 2.0, 0.05)),
-            GameEntity,
-        ))
-        .insert(ChildOf(entity));
-    commands
-        .spawn((
-            Sprite::from_color(COLOR_QUESTION_DARK, Vec2::new(TILE, 4.0)),
-            Transform::from_translation(Vec3::new(0.0, -TILE * 0.5 + 2.0, 0.05)),
-            GameEntity,
-        ))
-        .insert(ChildOf(entity));
-    let q_parts: [(f32, f32, f32, f32); 6] = [
-        (0.0, 8.0, 10.0, 4.0),
-        (5.0, 4.0, 4.0, 4.0),
-        (0.0, 0.0, 4.0, 4.0),
-        (0.0, -4.0, 4.0, 4.0),
-        (-5.0, 8.0, 4.0, 4.0),
-        (0.0, -10.0, 4.0, 4.0),
-    ];
-    for (dx, dy, w, h) in q_parts {
-        commands
-            .spawn((
-                Sprite::from_color(COLOR_M_BLACK, Vec2::new(w, h)),
-                Transform::from_translation(Vec3::new(dx, dy, 0.06)),
-                GameEntity,
-            ))
-            .insert(ChildOf(entity));
-    }
+    let entity = art.plaque(
+        commands,
+        center,
+        Vec2::splat(TILE),
+        COLOR_QUESTION,
+        COLOR_QUESTION_DARK,
+        Z_TILE,
+    );
+    commands.entity(entity).insert((
+        Solid {
+            size: Vec2::splat(TILE),
+        },
+        QuestionBlock {
+            used: false,
+            bump_t: 0.0,
+            base_y: center.y,
+            content,
+            spawn_done: false,
+        },
+    ));
+    crate::game::hud::hud_text(
+        commands,
+        font,
+        entity,
+        "?",
+        Vec2::Y * 1.5,
+        28.0,
+        COLOR_M_BLACK,
+        (),
+    );
 }
 
 pub fn spawn_stone(commands: &mut Commands, art: &StoryArt, center: Vec2) {

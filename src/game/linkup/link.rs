@@ -114,18 +114,49 @@ pub fn find_any_move(tiles: &Board, cols: i32, rows: i32) -> Option<((i32, i32),
     None
 }
 
-/// 消除后让图案往下掉（落到列底）。
-pub fn apply_gravity(tiles: &mut [Option<u8>], cols: i32, rows: i32) {
-    for col in 0..cols {
-        let mut write = rows - 1;
-        for row in (0..rows).rev() {
-            let index = (row * cols + col) as usize;
-            if let Some(pattern) = tiles[index] {
-                tiles[index] = None;
-                tiles[(write * cols + col) as usize] = Some(pattern);
-                write -= 1;
+/// 按靠拢方向逐行或逐列压紧，保留同一行、列内的先后顺序。
+pub(super) fn compact(tiles: &mut Board, cols: i32, rows: i32, shift: super::constants::Shift) {
+    use super::constants::Shift::*;
+    let (lines, len, step, start) = match shift {
+        Stay => return,
+        Left => (rows, cols, 1, 0),
+        Right => (rows, cols, -1, cols - 1),
+        Down => (cols, rows, -cols, (rows - 1) * cols),
+        Up => (cols, rows, cols, 0),
+    };
+    for line in 0..lines {
+        let first = start
+            + if matches!(shift, Left | Right) {
+                line * cols
+            } else {
+                line
+            };
+        let mut write = first;
+        for n in 0..len {
+            if let Some(value) = tiles[(first + n * step) as usize].take() {
+                tiles[write as usize] = Some(value);
+                write += step;
             }
         }
+    }
+}
+
+/// 非空死局中把第一张的另一半放到能连通的位置，不改变已有的空位。
+pub(super) fn ensure_move(tiles: &mut Board, cols: i32, rows: i32) {
+    if has_any_move(tiles, cols, rows) {
+        return;
+    }
+    let Some(a) = tiles.iter().position(Option::is_some) else {
+        return;
+    };
+    let pos = |i: usize| (i as i32 % cols, i as i32 / cols);
+    let Some(twin) = (a + 1..tiles.len()).find(|&i| tiles[i] == tiles[a]) else {
+        return;
+    };
+    if let Some(b) = (a + 1..tiles.len())
+        .find(|&i| tiles[i].is_some() && find_path(tiles, cols, rows, pos(a), pos(i)).is_some())
+    {
+        tiles.swap(twin, b);
     }
 }
 

@@ -4,7 +4,7 @@ use rand::rngs::StdRng;
 use crate::game::model::AgeTier;
 
 use super::constants::*;
-use super::generator::{cell_to_tile, distances, generate, pick_key_tile, tile_dims};
+use super::generator::{cell_to_tile, distances, generate, pick_key_tile, switches, tile_dims};
 
 fn floors(walls: &[bool]) -> usize {
     walls.iter().filter(|wall| !**wall).count()
@@ -87,29 +87,72 @@ fn junior_tier_caps_the_maze_and_never_uses_fog() {
     }
     assert_eq!(fog_radius(6, AgeTier::Senior), None);
     assert_eq!(fog_radius(7, AgeTier::Senior), Some(FOG_RADIUS));
-    assert!(!needs_key(3));
-    assert!(needs_key(4));
+    assert!(!needs_key(2));
+    assert!(needs_key(3));
 }
 
-/// 限时必须够走完：用 BFS 的最短路当下界，留出三倍余量给找路的过程。
+/// 按实际顺序走开关、钥匙和出口，逐段封堵未开启的门。
 #[test]
 fn every_level_can_be_finished_within_its_time_budget() {
     let mut rng = StdRng::seed_from_u64(113);
     for level in 1..=10u8 {
         for age in [AgeTier::Junior, AgeTier::Senior] {
             let (cw, ch) = cells_for(level, age);
-            let walls = generate(cw, ch, &mut rng);
             let (w, h) = tile_dims(cw, ch);
             let start = cell_to_tile(0, 0);
             let exit = cell_to_tile(cw - 1, ch - 1);
-            let shortest = distances(&walls, w, h, start)[exit.1 * w + exit.0].unwrap();
-            // 按长按连走的节奏折算走完最短路要多久
-            let walk = shortest as f32 * MOVE_COOLDOWN;
-            assert!(
-                time_for(level, age) > walk * 3.0,
-                "第 {level} 关 {age:?} 档时间不够：限时 {:.0}s，最短路要 {walk:.0}s",
-                time_for(level, age)
-            );
+            let mut first_colors = [false; 2];
+            for _ in 0..32 {
+                let walls = generate(cw, ch, &mut rng);
+                let key =
+                    needs_key(level).then(|| pick_key_tile(&walls, w, h, start, exit).unwrap());
+                let gates = switches(&walls, w, level, key, exit, &mut rng);
+                assert_eq!(
+                    gates.len(),
+                    usize::from(level >= 5) + usize::from(level >= 7)
+                );
+                let mut at = start;
+                let mut active = None;
+                let mut steps = 0;
+                let mut walk = |target: (usize, usize), next: Option<usize>| {
+                    let mut blocked = walls.clone();
+                    for (id, gate) in gates.iter().enumerate() {
+                        let (x, y) = gate.barrier;
+                        blocked[y as usize * w + x as usize] = active != Some(id);
+                    }
+                    let dist = distances(&blocked, w, h, at);
+                    steps += dist[target.1 * w + target.0].expect("开关与目标之间必须有通路");
+                    at = target;
+                    active = next.or(active);
+                };
+                let pad = |i: usize| {
+                    let (x, y) = gates[i].pad;
+                    (x as usize, y as usize)
+                };
+                if let Some(key) = key {
+                    let first = gates.iter().position(|gate| {
+                        let (x, y) = gate.barrier;
+                        (x as usize).abs_diff(key.0) + (y as usize).abs_diff(key.1) == 1
+                    });
+                    if let Some(first) = first {
+                        first_colors[first] = true;
+                        if gates.len() == 2 {
+                            walk(pad(1 - first), Some(1 - first)); // 先踩错也能换颜色
+                        }
+                        walk(pad(first), Some(first));
+                    }
+                    walk(key, None);
+                    if gates.len() == 2 {
+                        let other = 1 - first.unwrap();
+                        walk(pad(other), Some(other));
+                    }
+                }
+                walk(exit, None);
+                assert!(time_for(level, age) > steps as f32 * MOVE_COOLDOWN * 3.0);
+            }
+            if level >= 8 {
+                assert_eq!(first_colors, [true, true], "不能靠背开关顺序过关");
+            }
         }
     }
 }
@@ -122,5 +165,22 @@ fn junior_tier_gets_more_time_per_room() {
         let junior = time_for(level, AgeTier::Junior) / (jw * jh) as f32;
         let senior = time_for(level, AgeTier::Senior) / (sw * sh) as f32;
         assert!(junior > senior * 1.4, "第 {level} 关低龄档不够宽松");
+    }
+}
+
+#[test]
+fn collecting_the_key_requires_leaving_the_direct_path() {
+    let mut rng = StdRng::seed_from_u64(223);
+    for _ in 0..40 {
+        let walls = generate(6, 5, &mut rng);
+        let (w, h) = tile_dims(6, 5);
+        let start = (1, 1);
+        let exit = (w - 2, h - 2);
+        let (x, y) = pick_key_tile(&walls, w, h, start, exit).unwrap();
+        let a = distances(&walls, w, h, start);
+        let b = distances(&walls, w, h, exit);
+        let direct = a[exit.1 * w + exit.0].unwrap();
+        let via_key = a[y * w + x].unwrap() + b[y * w + x].unwrap();
+        assert!(via_key >= direct + 4, "直达 {direct}，经过钥匙 {via_key}");
     }
 }

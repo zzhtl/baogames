@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 
 use crate::common::audio::{PlaySfx, SfxKind};
+use crate::common::px::px;
 use crate::common::render::set_text;
 use crate::game::model::{GameKind, GameSession, SaveData};
 use crate::game::puzzle::PuzzleControls;
@@ -49,7 +50,19 @@ pub fn stroop_input(
         register_miss(&mut stage, "超时了！", &mut sfx);
         return;
     }
-    if !controls.take_primary() {
+    let clicked = controls.take_click().and_then(|p| {
+        (0..stage.colors).find(|&slot| {
+            Rect::from_center_size(
+                swatch_center(slot, stage.colors),
+                Vec2::new(px(SWATCH_W), px(SWATCH_H)),
+            )
+            .contains(p)
+        })
+    });
+    if let Some(slot) = clicked {
+        stage.cursor = slot;
+    }
+    if !controls.take_primary() && clicked.is_none() {
         return;
     }
     if stage.cursor == stage.question.answer() {

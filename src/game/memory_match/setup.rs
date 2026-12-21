@@ -8,7 +8,8 @@ use crate::game::storybook::{self, StoryArt};
 
 use super::components::*;
 use super::constants::*;
-use super::resources::{MemoryControls, MemoryStage};
+use super::resources::MemoryStage;
+use crate::game::puzzle::PuzzleControls;
 
 pub fn setup_stage(
     commands: &mut Commands,
@@ -17,7 +18,7 @@ pub fn setup_stage(
     hud_root: Entity,
     level: u8,
 ) {
-    commands.insert_resource(MemoryControls::default());
+    commands.insert_resource(PuzzleControls::default());
     let idx = (level.clamp(1, 10) - 1) as usize;
     let (cols, rows) = LEVEL_GRID[idx];
     let total_time = LEVEL_TIME[idx];

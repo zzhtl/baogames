@@ -1,3 +1,4 @@
+use crate::game::storybook::StoryArt;
 use bevy::prelude::*;
 
 use crate::common::audio::{PlaySfx, SfxKind};
@@ -11,6 +12,7 @@ use super::super::setup::{spawn_explosion, spawn_hit_spark, spawn_powerup};
 
 #[allow(clippy::too_many_arguments)]
 pub fn space_collisions(
+    art: Res<StoryArt>,
     mut commands: Commands,
     mut session: ResMut<GameSession>,
     mut save: ResMut<SaveData>,
@@ -54,7 +56,7 @@ pub fn space_collisions(
                         session.score += enemy.points;
                         let pos = et.translation.truncate();
                         let big = matches!(enemy.kind, EnemyKind::Bomber | EnemyKind::Boss);
-                        spawn_explosion(&mut commands, pos, big);
+                        spawn_explosion(&mut commands, &art, pos, big);
                         if enemy.kind == EnemyKind::Boss {
                             sfx.write(PlaySfx(SfxKind::ExplosionBig));
                         } else {
@@ -93,6 +95,7 @@ pub fn space_collisions(
                 ) {
                     commands.entity(be).despawn();
                     player_take_hit(
+                        &art,
                         &mut commands,
                         &mut session,
                         &mut save,
@@ -123,9 +126,10 @@ pub fn space_collisions(
             ) {
                 if enemy.kind != EnemyKind::Boss {
                     enemies_to_kill.push(ee);
-                    spawn_explosion(&mut commands, et.translation.truncate(), false);
+                    spawn_explosion(&mut commands, &art, et.translation.truncate(), false);
                 }
                 player_take_hit(
+                    &art,
                     &mut commands,
                     &mut session,
                     &mut save,
@@ -146,6 +150,7 @@ pub fn space_collisions(
 
 #[allow(clippy::too_many_arguments)]
 fn player_take_hit(
+    art: &StoryArt,
     commands: &mut Commands,
     session: &mut GameSession,
     save: &mut SaveData,
@@ -155,7 +160,7 @@ fn player_take_hit(
     player_entity: Entity,
     sfx: &mut MessageWriter<PlaySfx>,
 ) {
-    spawn_explosion(commands, player_t.translation.truncate(), true);
+    spawn_explosion(commands, art, player_t.translation.truncate(), true);
     sfx.write(PlaySfx(SfxKind::Hit));
     session.lives -= 1;
     if session.lives <= 0 {

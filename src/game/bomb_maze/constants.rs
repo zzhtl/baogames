@@ -32,6 +32,3 @@ pub const Z_FLAME: f32 = 1.6;
 
 pub const P1_SPAWN: (i32, i32) = (1, 1);
 pub const P2_SPAWN: (i32, i32) = (1, 9);
-
-// 软砖生成概率（除安全区）
-pub const SOFT_WALL_DENSITY: f32 = 0.62;

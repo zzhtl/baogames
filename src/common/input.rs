@@ -121,7 +121,12 @@ fn refresh_gamepad_assignments(
     }
 }
 
+/// 单人关卡也可用方向键，不占用双人游戏的 P2 键位。
+#[derive(Resource)]
+pub struct ArrowShortcuts;
+
 fn update_action_state(
+    arrows: Option<Res<ArrowShortcuts>>,
     keys: Res<ButtonInput<KeyCode>>,
     gamepads: Query<(Entity, &Gamepad)>,
     bindings: Res<InputBindings>,
@@ -135,10 +140,25 @@ fn update_action_state(
         let gamepad = assignments.0[player_index].and_then(|entity| gamepads.get(entity).ok());
         for action in InputAction::ALL {
             let keyboard = player_bindings.binding(action).keyboard.key_code();
-            let next = keys.pressed(keyboard)
-                || gamepad.is_some_and(|(_, pad)| {
-                    gamepad_action_pressed(pad, action, player_bindings)
+            let arrow = match action {
+                InputAction::Left => Some(KeyCode::ArrowLeft),
+                InputAction::Right => Some(KeyCode::ArrowRight),
+                InputAction::Up => Some(KeyCode::ArrowUp),
+                InputAction::Down => Some(KeyCode::ArrowDown),
+                _ => None,
+            };
+            let shortcut = arrows.is_some()
+                && player == PlayerSlot::One
+                && arrow.is_some_and(|key| {
+                    keys.pressed(key)
+                        && !InputAction::ALL
+                            .iter()
+                            .any(|&a| player_bindings.binding(a).keyboard.key_code() == key)
                 });
+            let next = keys.pressed(keyboard)
+                || shortcut
+                || gamepad
+                    .is_some_and(|(_, pad)| gamepad_action_pressed(pad, action, player_bindings));
             let button = &mut state.players[player_index].buttons[action.index()];
             button.just_pressed = next && !button.pressed;
             button.just_released = !next && button.pressed;

@@ -1,7 +1,7 @@
 use crate::common::constants::ARENA_H;
 
 pub const TILE: f32 = 36.0;
-pub const FLOOR_Y: f32 = -ARENA_H * 0.5 + TILE * 0.5 + 9.0;
+pub const FLOOR_Y: f32 = -ARENA_H * 0.5 + TILE * 0.5;
 
 pub const ACTOR_SCALE: f32 = 1.5;
 pub const PLAYER_W: f32 = 30.0;
@@ -14,6 +14,8 @@ pub const DECEL: f32 = 900.0;
 pub const AIR_ACCEL: f32 = 500.0;
 pub const GRAVITY: f32 = 1700.0;
 pub const JUMP_HOLD_GRAVITY: f32 = 700.0;
+// 轻点也能跨过三级台阶，长按仍可跳得更高。
+pub const JUMP_RELEASE_GRAVITY: f32 = 1050.0;
 pub const JUMP_VEL_BASE: f32 = 520.0;
 pub const JUMP_VEL_BONUS: f32 = 80.0;
 pub const FALL_MAX: f32 = 700.0;

@@ -16,8 +16,7 @@ pub(super) use components::SokoBox;
 pub(super) use resources::SokobanStage;
 pub(super) use setup::setup_stage;
 pub(super) use systems::{
-    sokoban_check_finish, sokoban_hud_update, sokoban_input,
-    sokoban_render_sync, sokoban_sample_input,
+    sokoban_check_finish, sokoban_hud_update, sokoban_input, sokoban_render_sync,
 };
 
 #[cfg(test)]

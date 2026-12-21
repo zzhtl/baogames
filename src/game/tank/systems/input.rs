@@ -4,14 +4,17 @@ use crate::common::audio::{PlaySfx, SfxKind};
 use crate::common::input::ActionState;
 use crate::common::settings::{InputAction, PlayerSlot};
 use crate::game::model::{GameKind, GameSession};
+use crate::game::pointer::GamePointer;
 
 use super::super::components::*;
-use super::super::constants::{TANK_SIZE, TURN_WINDOW};
+use super::super::constants::{PLAY_OFFSET_X, PLAY_OFFSET_Y, PLAY_SIZE, TANK_SIZE, TURN_WINDOW};
 use super::super::geometry::{play_max, play_min, try_turn_at_lane};
 use super::super::resources::{TankControls, TankStage};
 use super::super::setup::{spawn_bullet, spawn_muzzle_flash};
 
 pub fn tank_sample_input(
+    tanks: Query<(&PlayerTankFC, &Transform)>,
+    pointer: Res<GamePointer>,
     actions: Res<ActionState>,
     session: Res<GameSession>,
     mut controls: ResMut<TankControls>,
@@ -20,7 +23,27 @@ pub fn tank_sample_input(
         controls.clear();
         return;
     }
+    let field = Rect::from_center_size(
+        Vec2::new(PLAY_OFFSET_X, PLAY_OFFSET_Y),
+        Vec2::splat(PLAY_SIZE),
+    );
     for player in PlayerSlot::ALL {
+        if player == PlayerSlot::One
+            && let Some(target) = pointer.held.filter(|&p| field.contains(p))
+            && let Some((_, tank)) = tanks.iter().find(|(p, _)| p.id == 0)
+        {
+            let delta = target - tank.translation.truncate();
+            controls.set(
+                player,
+                if delta.length() < 10.0 {
+                    Vec2::ZERO
+                } else {
+                    delta
+                },
+                true,
+            );
+            continue;
+        }
         controls.set(
             player,
             actions.movement(player),

@@ -12,6 +12,22 @@ use super::constants::*;
 use super::grid::{cell_to_pos, cols_in_row, level_idx};
 use super::resources::{BubbleAssets, BubbleControls, BubbleStage};
 
+pub(super) fn opening(li: usize, rng: &mut impl Rng) -> (Vec<Vec<Option<u8>>>, u8, u8) {
+    let mut colors: Vec<_> = (0..COLORS_BY_LEVEL[li]).collect();
+    colors.shuffle(rng);
+    let flip = rng.gen_bool(0.5);
+    let mut grid = vec![vec![None; COLS_EVEN as usize]; ROWS_MAX];
+    for (r, row) in FORMATIONS[li - 1].1.iter().enumerate() {
+        for (c, tile) in row.bytes().enumerate() {
+            if tile != b'.' {
+                let x = if flip { row.len() - 1 - c } else { c };
+                grid[r][x] = Some(colors[(tile - b'0') as usize]);
+            }
+        }
+    }
+    (grid, colors[0], colors[1])
+}
+
 pub fn setup_stage(
     commands: &mut Commands,
     assets: &BubbleAssets,
@@ -25,18 +41,8 @@ pub fn setup_stage(
 
     let li = level_idx(level);
     let colors_count = COLORS_BY_LEVEL[li];
-    let initial_rows = INITIAL_ROWS_BY_LEVEL[li];
     let max_shots = SHOTS_TO_DESCEND_BY_LEVEL[li];
-
-    let mut grid: Vec<Vec<Option<u8>>> = vec![vec![None; COLS_EVEN as usize]; ROWS_MAX];
-    let mut rng = thread_rng();
-    for r in 0..initial_rows {
-        let cols = cols_in_row(r as i32);
-        for c in 0..cols {
-            grid[r][c as usize] = Some(rng.gen_range(0..colors_count));
-        }
-    }
-
+    let (grid, current, next) = opening(li, &mut thread_rng());
     for r in 0..ROWS_MAX {
         for c in 0..cols_in_row(r as i32) {
             if let Some(color_id) = grid[r][c as usize] {
@@ -46,9 +52,6 @@ pub fn setup_stage(
     }
 
     paint_cannon(commands, art);
-
-    let current = rng.gen_range(0..colors_count);
-    let next = rng.gen_range(0..colors_count);
 
     spawn_loaded_bubble(commands, assets, current, 0.0);
     spawn_next_preview(commands, assets, font, art, next);
@@ -65,7 +68,13 @@ pub fn setup_stage(
         shots_left_for_descend: max_shots,
         max_shots_per_descend: max_shots,
         colors_count,
-        message: "三连同色消除".to_string(),
+        message: match level {
+            1 => "移动鼠标瞄准，点击发射",
+            2 => "点右侧泡泡，换一颗再发射",
+            3..=5 => "打断上面的连接，下方泡泡会一起掉落",
+            _ => "借侧墙反弹，瞄准连接处",
+        }
+        .to_string(),
         message_clock: 2.4,
         flash_clock: 0.0,
         recoil_clock: 0.0,
@@ -173,7 +182,7 @@ pub fn spawn_loaded_bubble(
                 custom_size: Some(Vec2::splat(BUBBLE_D - 4.0)),
                 ..default()
             },
-            Transform::from_translation(loaded_pos.extend(Z_CANNON - 0.1)),
+            Transform::from_translation(loaded_pos.extend(Z_CANNON + 0.1)),
             LoadedBubble,
             BubbleColor(current),
             GameEntity,
@@ -198,12 +207,12 @@ fn spawn_next_preview(
     art: &StoryArt,
     next: u8,
 ) {
-    let preview_x = 236.0;
-    let preview_y = -165.0;
+    let preview_x = PREVIEW_X;
+    let preview_y = PREVIEW_Y;
     art.plaque(
         commands,
         Vec2::new(preview_x, preview_y),
-        Vec2::new(147.0, 90.0),
+        Vec2::new(PREVIEW_W, PREVIEW_H),
         storybook::CREAM,
         storybook::EDGE,
         0.0,
@@ -211,7 +220,7 @@ fn spawn_next_preview(
     text(
         commands,
         font,
-        "下一颗",
+        "下一颗 · 点我交换",
         Vec2::new(preview_x, preview_y + 24.0),
         16.0,
         storybook::MUTED,
@@ -368,4 +377,24 @@ pub fn spawn_flying_bubble(
                 Transform::from_translation(Vec3::new(-5.0, 5.0, 0.05)),
             ));
         });
+}
+
+#[test]
+fn each_opening_has_distinct_choices_connected_to_the_ceiling() {
+    use super::grid::{available_colors, floating_cells};
+    let mut rng = StdRng::seed_from_u64(429);
+    let mut shapes = std::collections::HashSet::new();
+    for (level, &count) in COLORS_BY_LEVEL.iter().enumerate().skip(1) {
+        let (grid, current, next) = opening(level, &mut rng);
+        let colors = available_colors(&grid);
+        assert!(floating_cells(&grid).is_empty(), "level {level}");
+        assert_eq!(colors.len(), count as usize);
+        assert!(colors.contains(&current) && colors.contains(&next) && current != next);
+        let silhouette = grid
+            .iter()
+            .flatten()
+            .map(Option::is_some)
+            .collect::<Vec<_>>();
+        assert!(shapes.insert(silhouette), "repeated layout, level {level}");
+    }
 }

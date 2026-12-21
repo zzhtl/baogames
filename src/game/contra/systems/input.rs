@@ -4,6 +4,7 @@ use crate::common::audio::{PlaySfx, SfxKind};
 use crate::common::input::ActionState;
 use crate::common::settings::{InputAction, PlayerSlot};
 use crate::game::model::{GameSession, SaveData};
+use crate::game::pointer::GamePointer;
 
 use super::super::components::*;
 use super::super::constants::*;
@@ -12,6 +13,9 @@ use super::super::resources::ContraControls;
 use super::super::setup_actors::{spawn_muzzle_flash, spawn_player_bullet};
 
 pub fn contra_sample_input(
+    camera: Single<&Transform, With<crate::common::pixel_canvas::InGameCamera>>,
+    player_pos: Single<&Transform, With<ContraPlayer>>,
+    pointer: Res<GamePointer>,
     actions: Res<ActionState>,
     save: Res<SaveData>,
     session: Res<GameSession>,
@@ -22,8 +26,12 @@ pub fn contra_sample_input(
         return;
     }
     controls.movement = actions.movement(PlayerSlot::One);
-    controls.fire_held = actions.pressed(PlayerSlot::One, InputAction::Primary);
-    if actions.just_pressed(PlayerSlot::One, InputAction::Secondary) {
+    if let Some(dx) = pointer.horizontal(&player_pos, &camera) {
+        controls.movement.x = dx;
+    }
+    controls.fire_held =
+        pointer.held.is_some() || actions.pressed(PlayerSlot::One, InputAction::Primary);
+    if pointer.right || actions.just_pressed(PlayerSlot::One, InputAction::Secondary) {
         controls.latch_jump(save.settings.gameplay_profile);
     }
 }

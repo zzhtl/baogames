@@ -3,9 +3,7 @@
 use bevy::math::{Vec2, Vec3};
 
 use super::components::Dir4;
-use super::constants::{
-    BM_COLS, BM_OFFSET_X, BM_OFFSET_Y, BM_PLAY_H, BM_PLAY_W, BM_ROWS, BM_TILE, P1_SPAWN, P2_SPAWN,
-};
+use super::constants::{BM_COLS, BM_OFFSET_X, BM_OFFSET_Y, BM_PLAY_H, BM_PLAY_W, BM_ROWS, BM_TILE};
 
 pub fn tile_center(col: i32, row: i32) -> Vec2 {
     Vec2::new(
@@ -27,7 +25,9 @@ pub fn aabb_overlap(a_pos: Vec2, a_size: Vec2, b_pos: Vec2, b_size: Vec2) -> boo
         && (a_pos.y - b_pos.y).abs() * 2.0 < a_size.y + b_size.y
 }
 
+#[cfg(test)]
 pub fn in_safe_zone(col: i32, row: i32) -> bool {
+    use super::constants::{P1_SPAWN, P2_SPAWN};
     // 玩家出生附近 L 形 3 格 留空，避免一开局被困
     let zones = [
         (P1_SPAWN.0, P1_SPAWN.1),
@@ -38,10 +38,6 @@ pub fn in_safe_zone(col: i32, row: i32) -> bool {
         (P2_SPAWN.0, P2_SPAWN.1 - 1),
     ];
     zones.iter().any(|(c, r)| *c == col && *r == row)
-}
-
-pub fn is_pillar(col: i32, row: i32) -> bool {
-    col % 2 == 0 && row % 2 == 0
 }
 
 pub fn is_border(col: i32, row: i32) -> bool {
@@ -139,15 +135,8 @@ mod tests {
     }
 
     #[test]
-    fn is_pillar_marks_even_intersections() {
-        assert!(is_pillar(2, 2));
-        assert!(is_pillar(4, 6));
-        assert!(!is_pillar(1, 2));
-        assert!(!is_pillar(2, 3));
-    }
-
-    #[test]
     fn safe_zone_covers_spawn_neighbourhoods() {
+        use super::super::constants::{P1_SPAWN, P2_SPAWN};
         assert!(in_safe_zone(P1_SPAWN.0, P1_SPAWN.1));
         assert!(in_safe_zone(P1_SPAWN.0 + 1, P1_SPAWN.1));
         assert!(in_safe_zone(P2_SPAWN.0, P2_SPAWN.1));

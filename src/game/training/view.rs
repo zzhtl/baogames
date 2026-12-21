@@ -224,9 +224,11 @@ fn controls(kind: GameKind) -> (&'static str, &'static str) {
 fn board(draw: &mut Draw, stage: &TrainingStage, session: &GameSession) {
     match &stage.challenge {
         Challenge::Pattern(g) => {
-            for i in 0..6 {
-                let pos = Vec2::new(-235.0 + i as f32 * 94.0, 58.0);
-                draw.panel(pos, Vec2::splat(78.0), CARD, EDGE);
+            let last = g.sequence.len();
+            let stride = (600. / (last + 1) as f32).min(94.);
+            for i in 0..=last {
+                let pos = Vec2::new((i as f32 - last as f32 * 0.5) * stride, 58.0);
+                draw.panel(pos, Vec2::splat((stride - 6.).min(78.)), CARD, EDGE);
                 if let Some(&value) = g.sequence.get(i) {
                     if g.numeric {
                         draw.text(&value.to_string(), pos, 34.0, INK, Anchor::CENTER);
@@ -237,7 +239,7 @@ fn board(draw: &mut Draw, stage: &TrainingStage, session: &GameSession) {
                                 color: value,
                             },
                             pos,
-                            42.0,
+                            (stride - 14.).min(42.),
                         );
                     }
                 } else {
@@ -245,7 +247,12 @@ fn board(draw: &mut Draw, stage: &TrainingStage, session: &GameSession) {
                 }
             }
             draw.text(
-                "接下来是哪一个？",
+                match (g.numeric, stage.level) {
+                    (true, 8 | 10) => "隔一个数看一看，下一项是多少？",
+                    (true, 5..=9) => "看看每一步相差多少，下一项是多少？",
+                    (false, 4..=10) => "找出重复的一组，接下来是哪一个？",
+                    _ => "接下来是哪一个？",
+                },
                 Vec2::new(0.0, -12.0),
                 20.0,
                 MUTED,

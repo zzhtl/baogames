@@ -281,6 +281,7 @@ impl View<'_, '_, '_> {
                 MenuTarget::BoardMode(_)
                     | MenuTarget::Difficulty(_)
                     | MenuTarget::GoSize(_)
+                    | MenuTarget::Settings
                     | MenuTarget::Page(_)
                     | MenuTarget::Launch
             );
@@ -428,6 +429,30 @@ fn build_library(view: &mut View, save: &SaveData, selected: GameKind, ui: &Menu
             _ => format!("已解锁 {unlocked} / {} 关", kind.max_level()),
         };
         view.label(&caption, pos.x + 97.0, pos.y + 55.0, 15.0, storybook::MUTED);
+        if ui.category != GameCategory::Board {
+            for index in 0..kind.max_level() {
+                let color = if index < unlocked {
+                    storybook::PINE
+                } else {
+                    Color::srgb(0.83, 0.79, 0.65)
+                };
+                view.rounded(
+                    pos + Vec2::new(225.0 + 12.0 * f32::from(index), 51.0),
+                    Vec2::splat(9.0),
+                    color,
+                    3.0,
+                );
+            }
+        }
+        if on {
+            view.rounded(
+                pos + Vec2::new(280.0, 11.0),
+                Vec2::new(62.0, 26.0),
+                storybook::PINE,
+                3.0,
+            );
+            view.label("已选", pos.x + 296.0, pos.y + 24.0, 15.0, storybook::CREAM);
+        }
     }
     view.surface(
         Vec2::new(824.0, 112.0),
@@ -486,8 +511,8 @@ fn build_library(view: &mut View, save: &SaveData, selected: GameKind, ui: &Menu
         ),
         48.0,
         683.0,
-        15.0,
-        MUTED,
+        16.0,
+        storybook::CREAM,
     );
     view.label(
         &format!(
@@ -503,10 +528,10 @@ fn build_library(view: &mut View, save: &SaveData, selected: GameKind, ui: &Menu
         ),
         374.0,
         683.0,
-        15.0,
-        MUTED,
+        16.0,
+        storybook::CREAM,
     );
-    view.label(&format!("{} 款游戏  ·  随时开玩", GameKind::ALL.len()), 1054.0, 683.0, 14.0, MINT);
+    view.label("游戏中按 Esc 回大厅", 1030.0, 683.0, 18.0, storybook::HONEY);
 }
 
 fn stage_options(view: &mut View, save: &SaveData, selected: GameKind, ui: &MenuUiState) {
@@ -598,7 +623,18 @@ fn stage_options(view: &mut View, save: &SaveData, selected: GameKind, ui: &Menu
             storybook::INK,
         );
     } else {
-        view.label("通关后自动解锁下一关", 848.0, 494.0, 15.0, storybook::MUTED);
+        let tip = match selected {
+            GameKind::Tank => "按住左键，坦克朝鼠标移动并开火",
+            GameKind::BombMaze => "点地面走，点自己放弹，躲开预警圈",
+            GameKind::SpaceShooter => "按住左键飞行并射击，右键翻滚",
+            GameKind::SuperMario => "按住左键走，右键跳，按久一点跳得高",
+            GameKind::Contra => "按住左键移动并开火，右键跳跃",
+            GameKind::BubbleBobble => "左键发射，点右侧下一颗或右键换球",
+            GameKind::MemoryMatch => "点两张牌，找出一样的图案",
+            GameKind::Sokoban => "点身边的格子走一步，点箱子推一下",
+            _ => "通关后自动解锁下一关",
+        };
+        view.label(tip, 848.0, 494.0, 17.0, storybook::PINE);
     }
 }
 
@@ -784,8 +820,8 @@ fn build_settings(view: &mut View, save: &SaveData, ui: &MenuUiState) {
         ),
         48.0,
         683.0,
-        15.0,
-        MUTED,
+        16.0,
+        storybook::CREAM,
     );
 }
 
@@ -893,8 +929,8 @@ fn build_controls(view: &mut View, save: &SaveData, ui: &MenuUiState) {
         ),
         48.0,
         683.0,
-        15.0,
-        MUTED,
+        16.0,
+        storybook::CREAM,
     );
 }
 
@@ -927,21 +963,43 @@ pub(super) fn build_menu(
         view.rounded(
             Vec2::new(25.0, 654.0),
             Vec2::new(1230.0, 54.0),
-            PANEL.with_alpha(0.94),
+            storybook::INK.with_alpha(0.96),
             0.4,
         );
+        view.block(
+            Vec2::new(640.0, 44.0),
+            Vec2::new(1280.0, 88.0),
+            storybook::INK,
+            0.0,
+        );
+        view.picture(
+            StoryArt::picture(&art.story.guide, Vec2::splat(70.0)),
+            Vec2::new(74.0, 43.0),
+            3.0,
+        );
+        view.label("BaoGames", 124.0, 43.0, 32.0, storybook::CREAM);
+        view.label("小熊猫游乐场", 320.0, 45.0, 22.0, storybook::HONEY);
+        view.label(
+            &format!("共 {} 款游戏", GameKind::ALL.len()),
+            924.0,
+            45.0,
+            18.0,
+            storybook::CREAM,
+        );
+    } else {
+        view.block(Vec2::new(640.0, 44.0), Vec2::new(1280.0, 88.0), PANEL, 0.0);
+        for (x, y, color) in [
+            (0.0, 0.0, MINT),
+            (14.0, 0.0, GOLD),
+            (0.0, 14.0, INK),
+            (14.0, 14.0, MINT),
+        ] {
+            view.block(Vec2::new(54.0 + x, 37.0 + y), Vec2::splat(10.0), color, 3.0);
+        }
+        view.label("BaoGames", 94.0, 43.0, 28.0, INK);
+        view.label("你的迷你游乐场", 278.0, 46.0, 15.0, MUTED);
+        view.block(Vec2::new(640.0, 650.0), Vec2::new(1184.0, 1.0), LINE, 0.0);
     }
-    view.block(Vec2::new(640.0, 44.0), Vec2::new(1280.0, 88.0), PANEL, 0.0);
-    for (x, y, color) in [
-        (0.0, 0.0, MINT),
-        (14.0, 0.0, GOLD),
-        (0.0, 14.0, INK),
-        (14.0, 14.0, MINT),
-    ] {
-        view.block(Vec2::new(54.0 + x, 37.0 + y), Vec2::splat(10.0), color, 3.0);
-    }
-    view.label("BaoGames", 94.0, 43.0, 28.0, INK);
-    view.label("你的迷你游乐场", 278.0, 46.0, 15.0, MUTED);
     let label = match (ui.page, ui.capture.is_some()) {
         (MenuPage::Library, _) => "系统设置  ↗",
         (_, true) => "取消修改  ×",
@@ -958,7 +1016,6 @@ pub(super) fn build_menu(
         },
         false,
     );
-    view.block(Vec2::new(640.0, 650.0), Vec2::new(1184.0, 1.0), LINE, 0.0);
     match ui.page {
         MenuPage::Library => build_library(&mut view, save, selected, ui),
         MenuPage::Settings => build_settings(&mut view, save, ui),

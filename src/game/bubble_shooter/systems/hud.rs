@@ -22,7 +22,13 @@ pub fn bubble_hud_update(
             BubbleHud::Record => save.high_scores[session.kind.index()]
                 .max(session.score)
                 .to_string(),
-            BubbleHud::Level => session.level.to_string(),
+            BubbleHud::Level => format!(
+                "{} {}",
+                session.level,
+                super::super::constants::FORMATIONS
+                    [super::super::grid::level_idx(session.level) - 1]
+                    .0
+            ),
             BubbleHud::Left => format!("{} 颗", stage.grid.iter().flatten().flatten().count()),
             BubbleHud::Streak => format!("×{}", stage.combo_streak),
             BubbleHud::UntilDrop => format!("{} 步", stage.shots_left_for_descend.max(0)),

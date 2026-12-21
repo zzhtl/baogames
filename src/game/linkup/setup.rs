@@ -11,7 +11,7 @@ use crate::game::storybook::StoryArt;
 use super::components::*;
 use super::constants::*;
 use super::palette;
-use super::resources::{LinkupStage, build_tiles};
+use super::resources::{LinkupStage, opening};
 
 pub fn setup_stage(
     commands: &mut Commands,
@@ -24,7 +24,7 @@ pub fn setup_stage(
     commands.insert_resource(PuzzleControls::default());
 
     let (cols, rows) = grid_for(level, age);
-    let tiles = build_tiles(cols, rows, patterns_for(level, age), &mut rand::thread_rng());
+    let tiles = opening(level, age, &mut rand::thread_rng());
     let layout = GridLayout::fit(cols, rows);
     art.grid_tray(commands, &layout, Color::srgb(0.34, 0.52, 0.47));
     let gap = (layout.cell_size * TILE_GAP_RATIO).max(BORDER);
@@ -58,7 +58,7 @@ pub fn setup_stage(
         cols,
         rows,
         tiles,
-        gravity: gravity_for(level, age),
+        shifts: shifts_for(level, age),
         cursor: GridCursor::new(0, 0),
         selected: None,
         path: Vec::new(),
@@ -68,7 +68,14 @@ pub fn setup_stage(
         best_streak: 0,
         shuffles: 0,
         time_left: time_for(level, age),
-        message: "拐弯不超过两次".to_string(),
+        message: if level <= 2 {
+            "拐弯不超过两次"
+        } else if level <= 4 {
+            "可以绕到棋盘外"
+        } else {
+            shifts_for(level, age)[0].hint()
+        }
+        .to_string(),
         message_clock: 2.4,
     });
 }

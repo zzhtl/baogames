@@ -5,9 +5,9 @@ use rand::rngs::StdRng;
 use crate::game::model::AgeTier;
 
 use super::constants::*;
-use super::link::{apply_gravity, find_any_move, find_path, has_any_move, reshuffle};
+use super::link::{compact, find_any_move, find_path, has_any_move, reshuffle};
+use super::resources::{build_tiles, opening};
 use crate::game::storybook::collection::TOKEN_NAMES;
-use super::resources::build_tiles;
 
 /// `.` = 空格，其余字符按出现顺序映射成图案编号。
 fn board(rows: &[&str]) -> (Vec<Option<u8>>, i32, i32) {
@@ -129,7 +129,7 @@ fn generated_boards_are_fully_pairable() {
         for age in [AgeTier::Junior, AgeTier::Senior] {
             let (cols, rows) = grid_for(level, age);
             assert_eq!((cols * rows) % 2, 0, "第 {level} 关格数是奇数，配不成整对");
-            let tiles = build_tiles(cols, rows, patterns_for(level, age), &mut rng);
+            let tiles = opening(level, age, &mut rng);
             assert_eq!(tiles.len(), (cols * rows) as usize);
             for pattern in 0..patterns_for(level, age) as u8 {
                 let count = tiles.iter().filter(|t| **t == Some(pattern)).count();
@@ -155,7 +155,7 @@ fn patterns_never_exceed_the_palette_or_the_pair_count() {
 #[test]
 fn gravity_packs_every_column_to_the_bottom() {
     let (mut tiles, cols, rows) = board(&["AB", "..", "C."]);
-    apply_gravity(&mut tiles, cols, rows);
+    compact(&mut tiles, cols, rows, Shift::Down);
     // A 落到第 0 列底下 C 的上面，B 落到第 1 列底
     assert_eq!(tiles[(2 * cols) as usize], Some(2), "C 应该还在列底");
     assert_eq!(tiles[cols as usize], Some(0), "A 应该落到 C 上面");
@@ -209,10 +209,15 @@ fn junior_tier_is_smaller_simpler_and_never_drops_tiles() {
         let (w, h) = grid_for(level, AgeTier::Junior);
         assert!(w <= JUNIOR_MAX_GRID.0 && h <= JUNIOR_MAX_GRID.1);
         assert!(patterns_for(level, AgeTier::Junior) <= JUNIOR_MAX_PATTERNS);
-        assert!(!gravity_for(level, AgeTier::Junior), "低龄档不该开下落");
+        assert!(
+            !shifts_for(level, AgeTier::Junior)
+                .iter()
+                .any(|s| matches!(s, Shift::Up | Shift::Down)),
+            "低龄档不该开下落"
+        );
     }
-    assert!(!gravity_for(5, AgeTier::Senior));
-    assert!(gravity_for(6, AgeTier::Senior));
+    assert!(!shifts_for(5, AgeTier::Senior).contains(&Shift::Down));
+    assert!(shifts_for(6, AgeTier::Senior).contains(&Shift::Down));
     assert_eq!(grid_for(10, AgeTier::Senior), (10, 6));
 }
 
@@ -232,4 +237,62 @@ fn streak_bonus_grows_then_caps() {
     assert_eq!(hit_score(1), 10);
     assert_eq!(hit_score(10), 37);
     assert_eq!(hit_score(99), 37);
+}
+
+#[test]
+fn later_openings_require_a_turn_instead_of_adjacent_pairs() {
+    let mut rng = StdRng::seed_from_u64(486);
+    for age in [AgeTier::Junior, AgeTier::Senior] {
+        for level in 6..=10 {
+            let (w, h) = grid_for(level, age);
+            for _ in 0..16 {
+                let tiles = opening(level, age, &mut rng);
+                let (a, b) = find_any_move(&tiles, w, h).expect("开局至少有一对");
+                assert!(find_path(&tiles, w, h, a, b).unwrap().len() > 2);
+                for (i, tile) in tiles.iter().enumerate() {
+                    if i % w as usize != 0 {
+                        assert_ne!(tiles[i - 1], *tile);
+                    }
+                    if i >= w as usize {
+                        assert_ne!(tiles[i - w as usize], *tile);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn alternating_shifts_preserve_order_and_every_deal_can_be_cleared() {
+    use super::link::ensure_move;
+    let mut rng = StdRng::seed_from_u64(941);
+    for age in [AgeTier::Junior, AgeTier::Senior] {
+        for level in 1..=10 {
+            let (w, h) = grid_for(level, age);
+            let shifts = shifts_for(level, age);
+            for _ in 0..10 {
+                let mut tiles = opening(level, age, &mut rng);
+                for i in 0..tiles.len() / 2 {
+                    let (a, b) = find_any_move(&tiles, w, h).expect("每步都应有可消除的图案");
+                    for (x, y) in [a, b] {
+                        tiles[(y * w + x) as usize] = None;
+                    }
+                    compact(&mut tiles, w, h, shifts[i % shifts.len()]);
+                    if !has_any_move(&tiles, w, h) {
+                        reshuffle(&mut tiles, &mut rng);
+                        ensure_move(&mut tiles, w, h);
+                    }
+                }
+                assert!(tiles.iter().all(Option::is_none));
+            }
+        }
+    }
+    let (mut tiles, w, h) = board(&["A.B.", "..CD"]);
+    for (shift, rows) in [
+        (Shift::Left, ["AB..", "CD.."]),
+        (Shift::Right, ["..AB", "..CD"]),
+    ] {
+        compact(&mut tiles, w, h, shift);
+        assert_eq!(tiles, board(&rows).0);
+    }
 }

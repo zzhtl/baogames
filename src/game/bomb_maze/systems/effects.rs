@@ -1,8 +1,9 @@
 use bevy::prelude::*;
 
-use crate::game::storybook::TileArt;
+use super::super::resources::BMStage;
+use crate::game::storybook::{self, TileArt};
 
-use super::super::components::{BMBomb, BMEnemy, BMExit, BMPlayer, BMPowerup};
+use super::super::components::{BMBomb, BMEnemy, BMExit, BMPlayer, BMPowerup, Lamp};
 
 pub fn bm_actor_visual_update(
     time: Res<Time>,
@@ -33,16 +34,40 @@ pub fn bm_bomb_visual_update(mut bombs: Query<(&BMBomb, &mut Transform)>) {
     }
 }
 
+type LampSprites<'w, 's> = Query<
+    'w,
+    's,
+    (&'static Lamp, &'static mut Transform, &'static mut Sprite),
+    (Without<BMExit>, Without<BMPowerup>),
+>;
+
 pub fn bm_item_visual_update(
     time: Res<Time>,
-    enemies: Query<(), With<BMEnemy>>,
+    stage: Res<BMStage>,
+    mut lamps: LampSprites,
     mut exits: Query<(&mut Transform, &mut Sprite), With<BMExit>>,
     mut powerups: Query<&mut Transform, (With<BMPowerup>, Without<BMExit>)>,
 ) {
     let t = time.elapsed_secs();
+    for (lamp, mut transform, mut sprite) in &mut lamps {
+        let current = lamp.0 == stage.lit + 1;
+        sprite.color = if lamp.0 <= stage.lit {
+            Color::srgb(0.32, 0.94, 0.68)
+        } else if current {
+            storybook::HONEY
+        } else {
+            Color::srgb(0.74, 0.79, 0.85)
+        };
+        let pulse = if current {
+            1.0 + (t * 4.).sin() * 0.06
+        } else {
+            0.91
+        };
+        transform.scale = Vec3::splat(pulse);
+    }
     for (mut transform, mut sprite) in &mut exits {
         let frame = Some(
-            if enemies.is_empty() {
+            if stage.ready() {
                 TileArt::OpenGate
             } else {
                 TileArt::ClosedGate

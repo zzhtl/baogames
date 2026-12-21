@@ -24,12 +24,8 @@ pub fn mario_camera_follow(
     let cam_min = viewport_w * 0.5;
     let cam_max = level_world_max_x() - viewport_w * 0.5;
     // 吸附到画布像素网格：相机停在半个像素上会让整屏静止地形每帧抖动一次
-    let target = snap((ptr.translation.x + CAMERA_FOLLOW_OFFSET).clamp(cam_min, cam_max));
-    if target > ctr.translation.x {
-        ctr.translation.x = target;
-    } else if ctr.translation.x < cam_min {
-        ctr.translation.x = snap(cam_min);
-    }
+    // 回走和复活都可能把玩家带回镜头左侧。
+    ctr.translation.x = snap((ptr.translation.x + CAMERA_FOLLOW_OFFSET).clamp(cam_min, cam_max));
     ctr.translation.y = 0.0;
     for mut btr in &mut bg_q {
         btr.translation.x =

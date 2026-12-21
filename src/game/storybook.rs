@@ -426,8 +426,7 @@ impl StoryArt {
     ) {
         let status_width = match kind {
             GameKind::BombMaze => 214.0,
-            GameKind::MazeRun => 390.0,
-            _ => 384.0,
+            _ => 325.0,
         };
         for (pos, size, color, edge) in [
             (

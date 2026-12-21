@@ -1,30 +1,18 @@
 use bevy::prelude::*;
 
 use crate::common::audio::{PlaySfx, SfxKind};
-use crate::common::input::ActionState;
 use crate::common::render::set_text;
 use crate::common::settings::{InputAction, InputBindings, PlayerSlot};
 use crate::game::model::{GameKind, GameSession, SaveData};
+use crate::game::puzzle::{PuzzleControls, grid::GridLayout};
 use crate::game::storybook::TileArt;
 
 use super::components::*;
-use super::constants::*;
-use super::resources::{MoveSnapshot, SokobanControls, SokobanStage, Tile};
-
-pub fn sokoban_sample_input(
-    actions: Res<ActionState>,
-    session: Res<GameSession>,
-    mut controls: ResMut<SokobanControls>,
-) {
-    if session.kind != GameKind::Sokoban || session.paused || session.finished {
-        controls.clear();
-        return;
-    }
-    controls.sample(&actions);
-}
+use super::resources::{MoveSnapshot, SokobanStage, Tile};
+use crate::game::puzzle::grid::{MOVE_COOLDOWN, REPEAT_DELAY};
 
 pub fn sokoban_input(
-    mut controls: ResMut<SokobanControls>,
+    mut controls: ResMut<PuzzleControls>,
     time: Res<Time>,
     session: Res<GameSession>,
     mut stage: ResMut<SokobanStage>,
@@ -55,7 +43,7 @@ pub fn sokoban_input(
         return;
     }
 
-    if controls.take_undo() {
+    if controls.take_secondary() {
         if undo_last(&mut stage) {
             stage.move_cd = 0.0;
             stage.message = "已撤销一步".to_string();
@@ -69,7 +57,18 @@ pub fn sokoban_input(
         return;
     }
 
-    let buffered = controls.take_step();
+    let cell = controls.take_cell(GridLayout {
+        origin: stage.origin,
+        cell_size: stage.cell_size,
+        cols: stage.cols as i32,
+        rows: stage.rows as i32,
+    });
+    let buffered = controls.take_dir().or_else(|| {
+        let (x, y) = cell?;
+        let dx = x - stage.player.0;
+        let dy = y - stage.player.1;
+        ((dx == 0) != (dy == 0)).then_some((dx.signum(), dy.signum()))
+    });
     let immediate = buffered.is_some();
     let Some(dir) = buffered.or_else(|| controls.held_dir()) else {
         return;
@@ -87,7 +86,11 @@ pub fn sokoban_input(
     let pushes_before = stage.pushes;
     if try_move(&mut stage, dir) {
         stage.history.push(snapshot);
-        stage.move_cd = MOVE_COOLDOWN;
+        stage.move_cd = if immediate {
+            REPEAT_DELAY
+        } else {
+            MOVE_COOLDOWN
+        };
         if stage.pushes > pushes_before {
             // 被推箱子的新位置 = 玩家新位置 + dir
             let (bc, br) = (stage.player.0 + dir.0, stage.player.1 + dir.1);
@@ -96,7 +99,7 @@ pub fn sokoban_input(
                 stage.message_clock = 1.4;
                 sfx.write(PlaySfx(SfxKind::Match));
             } else if box_in_dead_corner(&stage, (bc, br)) {
-                stage.message = "箱子卡在死角，可用动作二撤销".to_string();
+                stage.message = "箱子卡在死角，点撤销再试试".to_string();
                 stage.message_clock = 1.8;
                 sfx.write(PlaySfx(SfxKind::Deny));
             } else {
@@ -295,7 +298,7 @@ pub fn sokoban_hud_update(
             .binding(InputAction::Secondary)
             .keyboard
             .label();
-        let controls = format!("把星星箱推到星星垫  ·  {undo} 撤销");
+        let controls = format!("点上下左右的格子走一步 · {undo} 撤销");
         let value = if session.finished { "" } else if stage.message_clock > 0.0 {
             stage.message.as_str()
         } else {

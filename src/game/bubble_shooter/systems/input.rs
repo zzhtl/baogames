@@ -3,6 +3,7 @@ use bevy::prelude::*;
 use crate::common::audio::{PlaySfx, SfxKind};
 use crate::common::input::ActionState;
 use crate::game::model::{GameKind, GameSession};
+use crate::game::pointer::GamePointer;
 
 use super::super::components::*;
 use super::super::constants::*;
@@ -11,6 +12,7 @@ use super::super::resources::{BubbleAssets, BubbleControls, BubbleStage};
 use super::super::setup::spawn_flying_bubble;
 
 pub fn bubble_sample_input(
+    pointer: Res<GamePointer>,
     actions: Res<ActionState>,
     session: Res<GameSession>,
     mut controls: ResMut<BubbleControls>,
@@ -20,6 +22,18 @@ pub fn bubble_sample_input(
         return;
     }
     controls.sample(&actions);
+    let preview = Rect::from_center_size(
+        Vec2::new(PREVIEW_X, PREVIEW_Y),
+        Vec2::new(PREVIEW_W, PREVIEW_H),
+    );
+    controls.swap |= pointer.right || pointer.click.is_some_and(|pos| preview.contains(pos));
+    if (pointer.moved || pointer.click.is_some())
+        && let Some(pos) = pointer.pos
+        && (PLAY_LEFT..=PLAY_RIGHT).contains(&pos.x)
+        && (CANNON_Y..=PLAY_TOP).contains(&pos.y)
+    {
+        controls.aim_at(pos, pointer.click.is_some());
+    }
 }
 
 pub fn bubble_player_input(
@@ -49,7 +63,7 @@ pub fn bubble_player_input(
     if stage.recoil_clock > 0.0 {
         stage.recoil_clock = (stage.recoil_clock - dt).max(0.0);
     }
-    let mut aim = stage.aim;
+    let mut aim = controls.mouse_aim.take().unwrap_or(stage.aim);
     aim += controls.aim_axis() * AIM_SPEED * dt;
     aim = aim.clamp(-MAX_AIM, MAX_AIM);
     stage.aim = aim;
@@ -69,6 +83,11 @@ pub fn bubble_player_input(
         t.translation.y = loaded_pos.y;
     }
 
+    if std::mem::take(&mut controls.swap) && !stage.shot_active && stage.current != stage.next {
+        let stage = &mut *stage;
+        std::mem::swap(&mut stage.current, &mut stage.next);
+        sfx.write(PlaySfx(SfxKind::Flip));
+    }
     // 发射
     let shoot = controls.take_fire(!stage.shot_active);
     if shoot {

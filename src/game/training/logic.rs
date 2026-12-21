@@ -149,16 +149,41 @@ pub(super) fn toggle_cross(board: &mut [bool], n: usize, at: usize) {
     }
 }
 
+// 枚举首行的点法。此后每亮一盏，只能按正下方的灯来熄灭它。
+fn shortest_lights_solution(board: &[bool], n: usize) -> usize {
+    (0..1usize << n)
+        .filter_map(|first| {
+            let mut on = board.to_vec();
+            let mut count = 0;
+            for i in 0..on.len() {
+                let press = if i < n {
+                    first & (1 << i) != 0
+                } else {
+                    on[i - n]
+                };
+                if press {
+                    toggle_cross(&mut on, n, i);
+                    count += 1;
+                }
+            }
+            (!on.contains(&true)).then_some(count)
+        })
+        .min()
+        .unwrap_or(usize::MAX)
+}
+
 pub(super) fn lights_board(rng: &mut impl Rng, n: usize, steps: usize) -> (Vec<bool>, Vec<usize>) {
+    // 4×4 有多组等效点法，最短解最多 7 步。3×3 的解唯一。
+    let steps = steps.clamp(1, if n == 4 { 7 } else { n * n });
     loop {
         let mut moves: Vec<usize> = (0..n * n).collect();
         moves.shuffle(rng);
-        moves.truncate(steps.min(n * n));
+        moves.truncate(steps);
         let mut board = vec![false; n * n];
         for &at in &moves {
             toggle_cross(&mut board, n, at);
         }
-        if board.iter().any(|&on| on) {
+        if n != 4 || shortest_lights_solution(&board, n) == steps {
             return (board, moves);
         }
     }
@@ -252,16 +277,58 @@ pub(super) fn coding_board(
     rng: &mut impl Rng,
     n: usize,
     density: f64,
+    level: usize,
 ) -> (Vec<bool>, Vec<Direction>) {
-    let mut path = vec![Direction::Right; n - 1];
-    path.extend(vec![Direction::Down; n - 1]);
-    path.shuffle(rng);
+    use Direction::*;
     let mut board: Vec<bool> = (0..n * n).map(|_| rng.gen_bool(density)).collect();
+    let mut path = Vec::new();
+    if level <= 2 {
+        path.extend([Right, Down].repeat(n - 1));
+        path.shuffle(rng);
+    } else {
+        // 先学会从中间穿过一道墙，再对准两个缺口，最后必须回走一段。
+        let gaps = match level {
+            3..=5 => vec![(rng.gen_range(1..n - 1), rng.gen_range(1..n - 1))],
+            6..=7 => vec![(1, 1), (n - 2, n - 2)],
+            _ => {
+                let back = if level == 8 { 1 } else { 2 };
+                let last = rng.gen_range(1..n - back - 1);
+                vec![(1, last + back), (n - 2, last)]
+            }
+        };
+        let sideways = rng.gen_bool(0.5);
+        let (forward, across, back) = if sideways {
+            (Right, Down, Up)
+        } else {
+            (Down, Right, Left)
+        };
+        let (mut x, mut y) = (0, 0);
+        for (row, gap) in gaps {
+            for col in 0..n {
+                let index = if sideways {
+                    col * n + row
+                } else {
+                    row * n + col
+                };
+                board[index] = true;
+            }
+            path.extend(std::iter::repeat_n(forward, row - y - 1));
+            path.extend(std::iter::repeat_n(
+                if gap > x { across } else { back },
+                gap.abs_diff(x),
+            ));
+            path.push(forward);
+            (x, y) = (gap, row);
+        }
+        path.extend(std::iter::repeat_n(forward, n - y - 1));
+        path.extend(std::iter::repeat_n(across, n - x - 1));
+    }
     board[0] = false;
     let mut at = 0;
     for dir in &path {
-        at += if *dir == Direction::Right { 1 } else { n };
-        board[at] = false;
+        let (dx, dy) = dir.delta();
+        at += dy * n as i32 + dx;
+        board[at as usize] = false;
     }
     (board, path)
 }
@@ -328,43 +395,99 @@ fn random_cells(rng: &mut impl Rng, n: usize, count: usize) -> Vec<bool> {
     board
 }
 
+fn pattern(rng: &mut impl Rng, junior: bool, level: usize) -> Pattern {
+    let mut terms: Vec<u8> = if junior {
+        // 至少展示两个周期，避免只看到 A B A 就要猜是 AB 还是 ABA。
+        let unit: &[usize] = match level {
+            1..=2 => &[0, 1],
+            3 => &[0, 1, 2],
+            4 => &[0, 0, 1],
+            5 => &[0, 0, 1, 1],
+            6 => &[0, 1, 0, 2],
+            7 => &[0, 1, 2, 3],
+            8 => &[0, 0, 1, 2],
+            9 => &[0, 1, 2, 1, 0],
+            _ => &[0, 1, 1, 2, 3],
+        };
+        let mut symbols = [0, 1, 2, 3];
+        symbols.shuffle(rng);
+        let start = rng.gen_range(0..unit.len());
+        let shown = (unit.len() * 2 + rng.gen_range(0..=2)).max(5);
+        (start..=start + shown)
+            .map(|i| symbols[unit[i % unit.len()]])
+            .collect()
+    } else {
+        let base = rng.gen_range(2u8..=9);
+        let step = rng.gen_range(2u8..=5);
+        let count = if level >= 7 { 7 } else { 5 };
+        (0..=count)
+            .map(|i| match level {
+                1 => base + i,
+                2 => base + i * 2,
+                3 => base + i * step,
+                4 => base + (count - i) * step,
+                5 => base + i * step + i / 2,
+                6 => base + i * (i + 1) / 2,
+                7 => base + i / 2 * step + (i % 2) * (step + 1),
+                8 => base + i / 2 * step + (i % 2) * 20,
+                9 => base + i * (i + 1) / 2 + i,
+                _ => {
+                    if i % 2 == 0 {
+                        base + i / 2 * step
+                    } else {
+                        base + 30 - i / 2 * step
+                    }
+                }
+            })
+            .collect()
+    };
+    let answer = terms.pop().expect("每题有下一项");
+    let mut options = if junior {
+        vec![0, 1, 2, 3]
+    } else {
+        let mut others: Vec<_> = (answer.saturating_sub(5)..=answer + 5)
+            .filter(|&n| n != answer)
+            .collect();
+        others.shuffle(rng);
+        others.truncate(3);
+        others.push(answer);
+        others
+    };
+    options.shuffle(rng);
+    Pattern {
+        sequence: terms,
+        options,
+        answer,
+        numeric: !junior,
+    }
+}
+
+// 每个砝码只能拿一次。按真正需要的最少件数出题，允许同一目标有多种配法。
+fn balance_target(weights: &[u8], pieces: usize, rng: &mut impl Rng) -> u16 {
+    let sum: usize = weights.iter().map(|&w| w as usize).sum();
+    let mut fewest = vec![weights.len() + 1; sum + 1];
+    fewest[0] = 0;
+    for &w in weights {
+        let w = w as usize;
+        for target in (w..=sum).rev() {
+            fewest[target] = fewest[target].min(fewest[target - w] + 1);
+        }
+    }
+    let targets: Vec<_> = fewest
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &n)| (n == pieces).then_some(i as u16))
+        .collect();
+    // 最重的 pieces 个砝码之和一定无法用更少的砝码凑出。
+    *targets.choose(rng).expect("砝码数量足够")
+}
+
 impl Challenge {
     pub fn new(kind: GameKind, level: u8, age: AgeTier, rng: &mut impl Rng) -> Self {
         let junior = age.is_junior();
         let level = level.clamp(1, 10) as usize;
         match kind {
-            GameKind::Pattern => {
-                let (sequence, answer, numeric) = if junior {
-                    let period = if level < 5 { 2 } else { 3 };
-                    let mut symbols = [0, 1, 2, 3];
-                    symbols.shuffle(rng);
-                    (
-                        (0..5).map(|i| symbols[i % period]).collect(),
-                        symbols[5 % period],
-                        false,
-                    )
-                } else {
-                    let start: u8 = rng.gen_range(1..=9);
-                    let step: u8 = rng.gen_range(1..=2 + (level / 3) as u8);
-                    let mut terms = vec![start];
-                    for i in 0..5 {
-                        terms.push(terms[i] + step + if level >= 6 { (i % 2) as u8 } else { 0 });
-                    }
-                    (terms[..5].to_vec(), terms[5], true)
-                };
-                let mut options = if numeric {
-                    vec![answer, answer + 1, answer + 2, answer.saturating_sub(1)]
-                } else {
-                    vec![0, 1, 2, 3]
-                };
-                options.shuffle(rng);
-                Self::Pattern(Pattern {
-                    sequence,
-                    options,
-                    answer,
-                    numeric,
-                })
-            }
+            GameKind::Pattern => Self::Pattern(pattern(rng, junior, level)),
             GameKind::FlashGrid => {
                 let n = if junior { 3 } else { 4 };
                 let count = if junior { 3 + level / 4 } else { 4 + level / 2 };
@@ -409,25 +532,20 @@ impl Challenge {
             }),
             GameKind::Balance => {
                 let count = if junior { 6 } else { 8 };
-                let weights: Vec<u8> = (0..count)
-                    .map(|_| {
-                        rng.gen_range(
-                            1..=if junior {
-                                4 + level as u8 / 5
-                            } else {
-                                9 + level as u8
-                            },
-                        )
-                    })
-                    .collect();
-                let mut indices: Vec<usize> = (0..count).collect();
-                indices.shuffle(rng);
-                let take = if junior {
-                    2
+                let limit = if junior {
+                    4 + level as u8 / 4
                 } else {
-                    3 + usize::from(level >= 6)
+                    8 + level as u8
                 };
-                let target = indices.iter().take(take).map(|&i| weights[i] as u16).sum();
+                let mut weights = vec![1, 2, limit];
+                weights.extend((3..count).map(|_| rng.gen_range(1..=limit)));
+                weights.shuffle(rng);
+                let pieces = if junior {
+                    2 + usize::from(level >= 4) + usize::from(level >= 8)
+                } else {
+                    2 + usize::from(level >= 2) + usize::from(level >= 5) + usize::from(level >= 8)
+                };
+                let target = balance_target(&weights, pieces, rng);
                 Self::Balance(Balance {
                     weights,
                     selected: vec![false; count],
@@ -441,8 +559,8 @@ impl Challenge {
             })),
             GameKind::LightsOut => {
                 let n = if junior || level < 5 { 3 } else { 4 };
-                let (on, _) =
-                    lights_board(rng, n, if junior { 1 + level / 3 } else { 2 + level / 2 });
+                let steps = if junior { 1 + level / 2 } else { 2 + level / 2 };
+                let (on, _) = lights_board(rng, n, steps);
                 Self::Lights(Lights {
                     n,
                     on,
@@ -455,7 +573,7 @@ impl Challenge {
                 } else {
                     5 + usize::from(level >= 5)
                 };
-                let (blocked, _) = coding_board(rng, n, if junior { 0.25 } else { 0.40 });
+                let (blocked, _) = coding_board(rng, n, if junior { 0.25 } else { 0.40 }, level);
                 Self::Coding(Coding {
                     n,
                     blocked,

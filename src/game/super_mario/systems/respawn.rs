@@ -4,14 +4,17 @@ use crate::common::settings::GameplayProfile;
 use crate::game::model::{GameSession, SaveData};
 
 use super::super::components::*;
-use super::super::constants::LEVEL_TIME;
+use super::super::constants::{LEVEL_TIME, PLAYER_H, TILE};
 use super::super::resources::MarioStage;
 use super::super::setup_actors::build_player_visual;
+
+type CheckpointSurface = Or<(With<GroundTile>, With<StoneTile>, With<DarkBrick>)>;
 
 pub fn mario_checkpoint_update(
     save: Res<SaveData>,
     mut stage: ResMut<MarioStage>,
     player_q: Query<(&MarioPlayer, &Transform)>,
+    terrain: Query<(&Transform, &Solid), CheckpointSurface>,
 ) {
     if save.settings.gameplay_profile != GameplayProfile::Assist {
         return;
@@ -25,8 +28,15 @@ pub fn mario_checkpoint_update(
         && player.on_ground
         && x >= stage.next_checkpoint_x
     {
-        stage.player_spawn = transform.translation.truncate();
-        stage.next_checkpoint_x += 40.0 * super::super::constants::TILE;
+        // 只在脚下有永久地形时存档，排除移动平台、可碎砖和悬空的边缘。
+        let feet = transform.translation.y - player.state.size().y * 0.5;
+        if terrain.iter().any(|(tr, solid)| {
+            (tr.translation.x - x).abs() <= solid.size.x * 0.5
+                && (tr.translation.y + solid.size.y * 0.5 - feet).abs() < 0.01
+        }) {
+            stage.player_spawn = Vec2::new(x, feet + PLAYER_H * 0.5);
+            stage.next_checkpoint_x += 40.0 * TILE;
+        }
     }
 }
 
@@ -56,7 +66,8 @@ pub fn mario_respawn(
             tr.translation.x = stage.player_spawn.x;
             tr.translation.y = stage.player_spawn.y;
             player.vel = Vec2::ZERO;
-            player.on_ground = false;
+            player.on_ground = true;
+            player.jumping = false;
             player.coyote_ticks = 0;
             player.invincible = 1.6;
             player.dead_timer = 0.0;

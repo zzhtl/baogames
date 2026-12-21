@@ -4,15 +4,19 @@ use crate::common::audio::{PlaySfx, SfxKind};
 use crate::common::input::ActionState;
 use crate::common::settings::{InputAction, PlayerSlot};
 use crate::game::model::{GameKind, GameSession};
+use crate::game::pointer::GamePointer;
 use crate::game::storybook::StoryArt;
 
 use super::super::components::*;
 use super::super::constants::*;
 use super::super::geometry::{aabb_overlap, tile_center, world_to_tile};
+use super::super::levels::Cell;
 use super::super::resources::{BMControls, BMStage};
 use super::super::setup::spawn_bm_bomb;
 
 pub fn bm_sample_input(
+    players: Query<(&BMPlayer, &Transform)>,
+    pointer: Res<GamePointer>,
     actions: Res<ActionState>,
     session: Res<GameSession>,
     mut controls: ResMut<BMControls>,
@@ -21,14 +25,76 @@ pub fn bm_sample_input(
         controls.clear();
         return;
     }
-    for player in PlayerSlot::ALL {
+    let field = Rect::from_center_size(
+        Vec2::new(BM_OFFSET_X, BM_OFFSET_Y),
+        Vec2::new(BM_PLAY_W, BM_PLAY_H),
+    );
+    let p1 = PlayerSlot::One;
+    if let Some((_, tr)) = players.iter().find(|(p, _)| p.id == 0) {
+        let movement = actions.movement(p1);
+        let here = world_to_tile(tr.translation.truncate());
+        let place = actions.just_pressed(p1, InputAction::Primary)
+            || pointer.right
+            || pointer.click.is_some_and(|pos| world_to_tile(pos) == here);
+        if movement != Vec2::ZERO || place {
+            controls.destination = None;
+            controls.route.clear();
+        } else if (pointer.moved || pointer.click.is_some())
+            && let Some(pos) = pointer.held.filter(|&p| field.contains(p))
+        {
+            let cell = world_to_tile(pos);
+            if controls.route.first() != Some(&cell) {
+                controls.destination = Some(cell);
+            }
+        }
         controls.sample(
-            player,
-            actions.movement(player),
-            actions.just_pressed(player, InputAction::Primary),
-            actions.just_pressed(player, InputAction::Secondary),
+            p1,
+            movement,
+            place,
+            actions.just_pressed(p1, InputAction::Secondary)
+                || pointer.action == Some(InputAction::Secondary),
         );
+    } else {
+        controls.destination = None;
+        controls.route.clear();
     }
+    let p2 = PlayerSlot::Two;
+    controls.sample(
+        p2,
+        actions.movement(p2),
+        actions.just_pressed(p2, InputAction::Primary)
+            || pointer.action == Some(InputAction::Primary),
+        actions.just_pressed(p2, InputAction::Secondary),
+    );
+}
+
+// 只在点击新目的地时寻路。逆序保存路径，走到格子中心再转向。
+fn walk_route(start: Cell, target: Cell, blocked: impl Fn(Cell) -> bool) -> Vec<Cell> {
+    let mut queue = std::collections::VecDeque::from([start]);
+    let mut parent = [[None; BM_ROWS as usize]; BM_COLS as usize];
+    parent[start.0 as usize][start.1 as usize] = Some(start);
+    while let Some((x, y)) = queue.pop_front() {
+        if (x, y) == target {
+            let mut route = vec![target];
+            let mut cell = target;
+            while cell != start {
+                cell = parent[cell.0 as usize][cell.1 as usize].expect("已访问的格子有前驱");
+                route.push(cell);
+            }
+            return route;
+        }
+        for (c, r) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+            if !(1..BM_COLS - 1).contains(&c) || !(1..BM_ROWS - 1).contains(&r) || blocked((c, r)) {
+                continue;
+            }
+            let prev = &mut parent[c as usize][r as usize];
+            if prev.is_none() {
+                *prev = Some((x, y));
+                queue.push_back((c, r));
+            }
+        }
+    }
+    Vec::new()
 }
 
 pub fn bm_player_input(
@@ -48,6 +114,13 @@ pub fn bm_player_input(
         return;
     }
     let delta = time.delta_secs();
+    if !stage.two_player && controls.take_place(1) {
+        stage.two_player = true;
+        stage.p2_lives = 3;
+        commands.remove_resource::<crate::common::input::ArrowShortcuts>();
+        stage.notify("伙伴加入了！两个人共用任务进度");
+    }
+    stage.feedback_left = (stage.feedback_left - delta).max(0.);
     stage.time_left = (stage.time_left - delta).max(0.0);
     if stage.p1_respawn > 0.0 {
         stage.p1_respawn = (stage.p1_respawn - delta).max(0.0);
@@ -90,7 +163,27 @@ pub fn bm_player_input(
             player.invuln = (player.invuln - delta).max(0.0);
         }
 
-        let movement = controls.movement(player.id);
+        let pos = tf.translation.truncate();
+        let mut movement = controls.movement(player.id);
+        if player.id == 0 {
+            if let Some(target) = controls.destination.take() {
+                controls.route = walk_route(world_to_tile(pos), target, |(c, r)| {
+                    blocked[c as usize][r as usize]
+                        || (!player.bomb_pass && occupied_bomb_cells.contains(&(c, r)))
+                });
+                if controls.route.is_empty() {
+                    stage.notify("这里走不通，先炸开红砖或换条路");
+                }
+            }
+            while let Some(&(c, r)) = controls.route.last() {
+                let offset = tile_center(c, r) - pos;
+                if offset.length() > player.speed() * delta {
+                    movement = offset;
+                    break;
+                }
+                controls.route.pop();
+            }
+        }
         let direction = Dir4::from_input(movement);
         let dir = direction.map(Dir4::vec).unwrap_or(Vec2::ZERO);
         let place_requested = controls.take_place(player.id);
@@ -100,7 +193,6 @@ pub fn bm_player_input(
         }
 
         let speed = player.speed();
-        let pos = tf.translation.truncate();
 
         let target_pos = move_with_collision(
             pos,
@@ -109,8 +201,6 @@ pub fn bm_player_input(
             delta,
             &blocked,
             &bomb_tiles,
-            entity,
-            &player.walking_off,
             player.bomb_pass,
         );
 
@@ -121,24 +211,8 @@ pub fn bm_player_input(
             player.motion_t += delta;
         }
 
-        // 离开自己放下的炸弹后，从豁免列表移除：
-        // 用 bbox 重叠判断，避免玩家走到 tile 边界时（中心刚跨格、bbox 还压在炸弹上）
-        // 因 walking_off 立即清空被自家炸弹卡住。
-        if !player.walking_off.is_empty() {
-            player.walking_off.retain(|bomb_e| {
-                bomb_tiles.iter().any(|(e, c, r)| {
-                    if *e != *bomb_e {
-                        return false;
-                    }
-                    let cell_pos = tile_center(*c, *r);
-                    aabb_overlap(
-                        target_pos,
-                        Vec2::splat(BM_PLAYER_SIZE - 4.0),
-                        cell_pos,
-                        Vec2::splat(BM_BOMB_SIZE - 6.0),
-                    )
-                })
-            });
+        if player.id == 0 && !player.moving && !controls.route.is_empty() {
+            controls.route.clear();
         }
 
         // 放炸弹
@@ -165,11 +239,10 @@ pub fn bm_player_input(
 
     // 实际放置炸弹
     for (owner, c, r, range, remote) in place_requests {
-        let bomb = spawn_bm_bomb(&mut commands, &art, c, r, range, Some(owner), remote);
+        spawn_bm_bomb(&mut commands, &art, c, r, range, Some(owner), remote);
         sfx.write(PlaySfx(SfxKind::Place));
         if let Ok((_e, _, mut p)) = players.get_mut(owner) {
             p.bombs_alive += 1;
-            p.walking_off.push(bomb);
         }
     }
     // 远程引爆：直接把对应炸弹标记为已触发
@@ -180,7 +253,6 @@ pub fn bm_player_input(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn move_with_collision(
     pos: Vec2,
     dir: Vec2,
@@ -188,8 +260,6 @@ fn move_with_collision(
     delta: f32,
     blocked: &[Vec<bool>],
     bombs: &[(Entity, i32, i32)],
-    self_entity: Entity,
-    walking_off: &[Entity],
     bomb_pass: bool,
 ) -> Vec2 {
     let half = (BM_PLAYER_SIZE - 4.0) * 0.5;
@@ -235,20 +305,19 @@ fn move_with_collision(
                 }
             }
         }
-        // 炸弹阻挡（除非穿弹/或正在豁免）
+        // 放弹者、同格伙伴和复活的角色都可以离开脚下的炸弹。离开后不能再穿回去。
         if !bomb_pass {
-            for (bomb_e, c, r) in bombs {
-                if walking_off.contains(bomb_e) {
-                    continue;
-                }
-                let _ = self_entity;
-                let cell_pos = tile_center(*c, *r);
-                if aabb_overlap(
-                    p,
-                    Vec2::splat(half * 2.0),
-                    cell_pos,
-                    Vec2::splat(BM_BOMB_SIZE - 6.0),
-                ) {
+            for (_, c, r) in bombs {
+                let center = tile_center(*c, *r);
+                let overlaps = |point| {
+                    aabb_overlap(
+                        point,
+                        Vec2::splat(half * 2.),
+                        center,
+                        Vec2::splat(BM_BOMB_SIZE - 6.),
+                    )
+                };
+                if !overlaps(pos) && overlaps(p) {
                     return true;
                 }
             }
@@ -357,4 +426,25 @@ fn move_with_collision(
     }
 
     new_pos.clamp(pmin, pmax)
+}
+
+#[test]
+fn a_partner_or_respawning_player_can_also_step_off_a_bomb() {
+    let start = tile_center(2, 3);
+    let walls = vec![vec![false; BM_ROWS as usize]; BM_COLS as usize];
+    let bombs = [(Entity::PLACEHOLDER, 2, 3)];
+    let next = move_with_collision(start, Vec2::X, 100., 1. / 60., &walls, &bombs, false);
+    assert!(next.x > start.x);
+    let outside = start + Vec2::X * 22.;
+    assert_eq!(
+        move_with_collision(outside, Vec2::NEG_X, 100., 1. / 60., &walls, &bombs, false),
+        outside
+    );
+}
+
+#[test]
+fn clicks_route_around_stone_and_do_not_cross_a_blocked_door() {
+    let path = walk_route((1, 1), (3, 1), |p| p == (2, 1));
+    assert_eq!(path, [(3, 1), (3, 2), (2, 2), (1, 2), (1, 1)]);
+    assert!(walk_route((1, 1), (3, 1), |(x, _)| x == 2).is_empty());
 }

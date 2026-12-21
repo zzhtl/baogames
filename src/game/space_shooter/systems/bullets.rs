@@ -19,10 +19,10 @@ pub fn space_bullets_update(
     for (e, mut t, b) in &mut bullets {
         t.translation.x += b.vel.x * delta;
         t.translation.y += b.vel.y * delta;
-        if t.translation.y > PLAY_TOP + 40.0
-            || t.translation.y < PLAY_BOTTOM - 40.0
-            || t.translation.x < PLAY_LEFT - 40.0
-            || t.translation.x > PLAY_RIGHT + 40.0
+        if t.translation.y > PLAY_TOP
+            || t.translation.y < PLAY_BOTTOM
+            || t.translation.x < PLAY_LEFT
+            || t.translation.x > PLAY_RIGHT
         {
             commands.entity(e).despawn();
         }

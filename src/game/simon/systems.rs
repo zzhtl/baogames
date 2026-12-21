@@ -1,6 +1,8 @@
 use bevy::prelude::*;
 
+use super::setup::PAD_OFFSETS;
 use crate::common::audio::{PlaySfx, SfxKind};
+use crate::common::px::px;
 use crate::common::render::set_text;
 use crate::game::model::{GameKind, GameSession, SaveData};
 use crate::game::puzzle::PuzzleControls;
@@ -92,10 +94,13 @@ pub fn simon_update(
                 fail_round(&mut stage, &mut session, "太慢了", &mut sfx);
                 return;
             }
-            let Some(dir) = controls.take_dir() else {
-                return;
-            };
-            let Some(pad) = pad_of(dir) else {
+            let clicked = controls.take_click().and_then(|p| {
+                PAD_OFFSETS.iter().position(|&(x, y)| {
+                    Rect::from_center_size(Vec2::new(px(x), px(y)), Vec2::splat(px(PAD_SIZE)))
+                        .contains(p)
+                })
+            });
+            let Some(pad) = controls.take_dir().and_then(pad_of).or(clicked) else {
                 return;
             };
             stage.lit = Some(pad);

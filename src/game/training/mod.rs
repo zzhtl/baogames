@@ -6,9 +6,9 @@ mod view;
 
 use crate::common::audio::{PlaySfx, SfxKind};
 use crate::common::input::ActionState;
-use crate::common::pixel_canvas::{PixelCanvasConfig, cursor_world};
-use crate::common::settings::{InputAction, InputBindings, PlayerSlot};
+use crate::common::settings::{InputAction, PlayerSlot};
 use crate::game::model::{AgeTier, AppState, GameKind, GameSession, SaveData};
+use crate::game::pointer::GamePointer;
 use bevy::prelude::*;
 use logic::{Action, Challenge, Outcome};
 pub(super) use view::render;
@@ -109,11 +109,7 @@ fn respond(
 pub(super) fn input(
     time: Res<Time>,
     actions: Res<ActionState>,
-    keys: Res<ButtonInput<KeyCode>>,
-    bindings: Res<InputBindings>,
-    mouse: Res<ButtonInput<MouseButton>>,
-    windows: Query<&Window>,
-    canvas: Res<PixelCanvasConfig>,
+    pointer: Res<GamePointer>,
     buttons: Query<&view::GameButton>,
     mut stage: ResMut<TrainingStage>,
     mut session: ResMut<GameSession>,
@@ -124,18 +120,12 @@ pub(super) fn input(
     if session.paused || session.finished {
         return;
     }
-    let mut clicked = None;
-    if mouse.just_pressed(MouseButton::Left)
-        && let Ok(window) = windows.single()
-        && let Some(pos) = window
-            .cursor_position()
-            .and_then(|p| cursor_world(window, &canvas, p))
-    {
-        clicked = buttons
+    let clicked = pointer.click.and_then(|pos| {
+        buttons
             .iter()
-            .find(|button| button.bounds.contains(pos))
-            .map(|button| button.action);
-    }
+            .find(|b| b.bounds.contains(pos))
+            .map(|b| b.action)
+    });
     if clicked == Some(view::UiAction::Back) {
         next.set(AppState::Menu);
         return;
@@ -179,20 +169,14 @@ pub(super) fn input(
         return;
     }
 
-    let fallback = |key| {
-        keys.just_pressed(key)
-            && !InputAction::ALL
-                .iter()
-                .any(|action| bindings.0[0].binding(*action).keyboard.key_code() == key)
-    };
     let direction = [
-        (InputAction::Up, KeyCode::ArrowUp, (0, -1)),
-        (InputAction::Down, KeyCode::ArrowDown, (0, 1)),
-        (InputAction::Left, KeyCode::ArrowLeft, (-1, 0)),
-        (InputAction::Right, KeyCode::ArrowRight, (1, 0)),
+        (InputAction::Up, (0, -1)),
+        (InputAction::Down, (0, 1)),
+        (InputAction::Left, (-1, 0)),
+        (InputAction::Right, (1, 0)),
     ]
     .into_iter()
-    .find(|(action, key, _)| actions.just_pressed(PlayerSlot::One, *action) || fallback(*key));
+    .find(|(action, _)| actions.just_pressed(PlayerSlot::One, *action));
     let action = if let Some(view::UiAction::Game(action)) = clicked {
         Some(action)
     } else if primary {
@@ -200,7 +184,7 @@ pub(super) fn input(
     } else if actions.just_pressed(PlayerSlot::One, InputAction::Secondary) {
         Some(Action::Secondary)
     } else {
-        direction.map(|(_, _, (dx, dy))| Action::Move(dx, dy))
+        direction.map(|(_, (dx, dy))| Action::Move(dx, dy))
     };
     if let Some(action) = action {
         let stage = &mut *stage;

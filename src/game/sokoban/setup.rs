@@ -6,7 +6,8 @@ use crate::game::storybook::{self, StoryArt, TileArt};
 
 use super::components::*;
 use super::constants::*;
-use super::resources::{SokobanControls, SokobanStage, Tile};
+use super::resources::{SokobanStage, Tile};
+use crate::game::puzzle::PuzzleControls;
 pub fn setup_stage(
     commands: &mut Commands,
     font: &UiFont,
@@ -14,7 +15,7 @@ pub fn setup_stage(
     hud_root: Entity,
     level: u8,
 ) {
-    commands.insert_resource(SokobanControls::default());
+    commands.insert_resource(PuzzleControls::default());
     let idx = (level.clamp(1, 10) - 1) as usize;
     let lines = LEVELS[idx];
     let (cols, rows, tiles, boxes, player) = parse_level(lines);
@@ -127,7 +128,7 @@ pub fn setup_stage(
         pushes: 0,
         time_left: total_time,
         move_cd: 0.0,
-        message: "把星星箱推到星星垫".to_string(),
+        message: "点相邻格子移动或推箱".to_string(),
         message_clock: 2.4,
         history: Vec::new(),
     });

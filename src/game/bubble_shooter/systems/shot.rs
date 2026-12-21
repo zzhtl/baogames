@@ -111,7 +111,7 @@ pub fn bubble_shot_update(
 }
 
 /// 飞行子弹的步进/反射/碰撞。返回落点（撞墙/撞泡/撞顶）。None 表示尚在飞行。
-fn step_flying_bubble(
+pub(super) fn step_flying_bubble(
     tr: &mut Transform,
     fly: &mut FlyingBubble,
     dt: f32,
@@ -153,7 +153,7 @@ fn step_flying_bubble(
             } else {
                 0.0
             };
-            let col_f = (new_pos.x - PLAY_LEFT - BUBBLE_R - offset) / BUBBLE_D;
+            let col_f = (new_pos.x - GRID_LEFT - BUBBLE_R - offset) / BUBBLE_D;
             let col0 = col_f.round() as i32;
             for c in (col0 - 1)..=(col0 + 1) {
                 if !cell_valid(c, r) {
@@ -273,17 +273,20 @@ pub(super) fn touches_dead_line(stage: &BubbleStage) -> bool {
 
 fn advance_loaded(commands: &mut Commands, assets: &BubbleAssets, stage: &mut BubbleStage) {
     let mut rng = thread_rng();
-    let avail = available_colors(&stage.grid);
+    let mut avail = available_colors(&stage.grid);
     let new_current = stage.next;
     if avail.is_empty() {
         // 网格已空（即将判胜利），保持原状即可
         stage.current = new_current;
     } else {
         // 优先保留 next 的颜色作为新 current；若该颜色已被消光，从剩余可用色中随机
-        if avail.iter().any(|c| *c == new_current) {
+        if avail.contains(&new_current) {
             stage.current = new_current;
         } else {
             stage.current = avail[rng.gen_range(0..avail.len())];
+        }
+        if avail.len() > 1 {
+            avail.retain(|&color| color != stage.current);
         }
         stage.next = avail[rng.gen_range(0..avail.len())];
     }
@@ -497,5 +500,32 @@ mod tests {
         let mut save = SaveData::default();
         finish_bubble(&mut session, &mut save, true);
         assert_eq!(save.unlocked_levels[GameKind::BubbleBobble.index()], 10);
+    }
+
+    #[test]
+    fn both_opening_colors_can_make_a_real_triple_on_every_board() {
+        use super::super::super::setup::opening;
+        use super::super::aim::preview_path;
+        let mut rng = StdRng::seed_from_u64(80);
+        for level in 1..=10 {
+            for _ in 0..4 {
+                let mut stage = fresh_stage();
+                (stage.grid, stage.current, stage.next) = opening(level, &mut rng);
+                assert!(!touches_dead_line(&stage));
+                for color in [stage.current, stage.next] {
+                    let playable = (-70..=70).any(|i| {
+                        stage.aim = i as f32 * 0.015;
+                        let Some((x, y)) = preview_path(&stage, &mut [None; AIM_DOT_COUNT]) else {
+                            return false;
+                        };
+                        stage.grid[y as usize][x as usize] = Some(color);
+                        let count = flood_same_color((x, y), color, &stage.grid).len();
+                        stage.grid[y as usize][x as usize] = None;
+                        count >= 3
+                    });
+                    assert!(playable, "level {level}, color {color}");
+                }
+            }
+        }
     }
 }

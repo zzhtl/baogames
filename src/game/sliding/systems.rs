@@ -7,7 +7,7 @@ use crate::game::puzzle::PuzzleControls;
 
 use super::components::*;
 use super::constants::*;
-use super::logic::{manhattan_lower_bound, slide};
+use super::logic::{blank_index, manhattan_lower_bound, slide};
 use super::palette;
 use super::resources::SlidingStage;
 
@@ -53,11 +53,18 @@ pub fn sliding_input(
         return;
     }
 
-    let Some(dir) = controls.take_dir() else {
+    let clicked = controls.take_cell(stage.layout).map(|(col, row)| {
+        let blank = blank_index(&stage.board);
+        (
+            (blank % stage.size) as i32 - col,
+            (blank / stage.size) as i32 - row,
+        )
+    });
+    let Some(dir) = controls.take_dir().or(clicked) else {
         return;
     };
     let size = stage.size;
-    if slide(&mut stage.board, size, dir).is_some() {
+    if dir.0.abs() + dir.1.abs() == 1 && slide(&mut stage.board, size, dir).is_some() {
         stage.moves += 1;
         stage.history.push(dir);
         sfx.write(PlaySfx(SfxKind::Place));

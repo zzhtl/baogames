@@ -9,7 +9,7 @@ use super::components::*;
 use super::constants::*;
 use super::palette;
 use super::resources::SudokuStage;
-use super::setup::digit_label;
+use super::setup::{digit_key, digit_label};
 
 pub fn sudoku_input(
     mut controls: ResMut<PuzzleControls>,
@@ -24,10 +24,17 @@ pub fn sudoku_input(
     let dt = time.delta_secs();
     stage.time_left = (stage.time_left - dt).max(0.0);
     stage.message_clock = (stage.message_clock - dt).max(0.0);
+    let point = controls.take_click();
+    let size = stage.spec.size as u8;
+    let digit = point.and_then(|pos| (0..=size).find(|&n| digit_key(n, size).contains(pos)));
+    let clicked = point.and_then(|pos| stage.layout.cell_at(pos));
+    if let Some((col, row)) = clicked {
+        stage.cursor = crate::game::puzzle::grid::GridCursor::new(col, row);
+    }
     stage.cursor.tick(dt);
 
     let (cols, rows) = (stage.layout.cols, stage.layout.rows);
-    if stage.cursor.advance(&mut controls, cols, rows, false) {
+    if clicked.is_none() && stage.cursor.advance(&mut controls, cols, rows, false) {
         sfx.write(PlaySfx(SfxKind::MenuMove));
     }
 
@@ -41,7 +48,7 @@ pub fn sudoku_input(
     }
 
     let step = i32::from(controls.take_primary()) - i32::from(controls.take_secondary());
-    if step == 0 {
+    if digit.is_none() && step == 0 {
         return;
     }
     let index = stage.cursor_index();
@@ -53,8 +60,9 @@ pub fn sudoku_input(
     }
     // 0 是空格，所以循环范围是 0..=size，动作一 +1、动作二 −1 都能经过空格。
     let modulus = stage.spec.size as i32 + 1;
-    let next = (stage.board[index] as i32 + step).rem_euclid(modulus) as u8;
+    let next = digit.unwrap_or((stage.board[index] as i32 + step).rem_euclid(modulus) as u8);
     stage.board[index] = next;
+    stage.message_clock = 0.0;
     let had_conflict = stage.conflicts[index];
     stage.refresh_conflicts();
     if stage.conflicts[index] {

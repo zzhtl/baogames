@@ -3,12 +3,15 @@
 mod components;
 mod constants;
 mod geometry;
+mod levels;
 pub mod palette;
 mod resources;
 mod setup;
 pub mod sprites;
 mod systems;
 
+#[cfg(feature = "devtools")]
+pub(super) use components::BMPlayer;
 pub(super) use resources::BMStage;
 pub(super) use setup::setup_stage;
 pub(super) use systems::{

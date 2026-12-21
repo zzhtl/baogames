@@ -15,12 +15,9 @@ pub fn bm_exit_and_respawn(
     mut commands: Commands,
     mut session: ResMut<GameSession>,
     mut save: ResMut<SaveData>,
-    mut stage: ResMut<BMStage>,
-    enemies: Query<&BMEnemy>,
+    stage: Res<BMStage>,
     exits: Query<(&Transform, &Collider), With<BMExit>>,
-    players: Query<(&Transform, &Collider), With<BMPlayer>>,
-    all_players: Query<&BMPlayer>,
-    mut sfx: MessageWriter<PlaySfx>,
+    players: Query<(&Transform, &Collider, &BMPlayer)>,
 ) {
     if session.kind != GameKind::BombMaze {
         return;
@@ -29,56 +26,33 @@ pub fn bm_exit_and_respawn(
         return;
     }
 
-    let enemy_count = enemies.iter().count();
-
-    if enemy_count == 0 && !stage.all_enemies_dead_msg_shown {
-        stage.all_enemies_dead_msg_shown = true;
-        stage.status = "敌人清干净了，去出口！".to_string();
-    }
-
-    // 出口判定
-    if enemy_count == 0 {
-        let exit_data: Vec<(Vec2, Vec2)> = exits
-            .iter()
-            .map(|(t, c)| (t.translation.truncate(), c.size))
-            .collect();
-        for (pt, pc) in &players {
-            let pp = pt.translation.truncate();
-            for (ep, es) in &exit_data {
-                if aabb_overlap(pp, pc.size, *ep, *es) {
-                    sfx.write(PlaySfx(SfxKind::MenuConfirm));
-                    if finish_bomb_maze(&mut session, &mut save, &stage, true) {
-                        save.store();
-                    }
-                    return;
-                }
-            }
-        }
-    }
-
-    // 时间到 → 失败
-    if stage.time_left <= 0.0 {
-        if finish_bomb_maze(&mut session, &mut save, &stage, false) {
+    if stage.ready()
+        && let Ok((gate, area)) = exits.single()
+        && players.iter().any(|(tr, body, _)| {
+            aabb_overlap(
+                tr.translation.truncate(),
+                body.size,
+                gate.translation.truncate(),
+                area.size,
+            )
+        })
+    {
+        commands.write_message(PlaySfx(SfxKind::MenuConfirm));
+        if finish_bomb_maze(&mut session, &mut save, &stage, true) {
             save.store();
         }
         return;
     }
-
-    // 双方阵亡 → 失败
-    let any_alive = !all_players.is_empty();
-    let p1_dead_done = stage.p1_lives < 0;
-    let p2_dead_done = stage.p2_lives < 0;
-    if !any_alive && p1_dead_done && p2_dead_done {
-        if finish_bomb_maze(&mut session, &mut save, &stage, false) {
-            save.store();
-        }
+    let out_of_lives = players.is_empty() && stage.p1_lives < 0 && stage.p2_lives < 0;
+    if stage.time_left <= 0. || out_of_lives {
+        finish_bomb_maze(&mut session, &mut save, &stage, false);
         return;
     }
 
     // 复活逻辑：玩家不存在 + 还有命 → 重新生成
     let mut p1_alive = false;
     let mut p2_alive = false;
-    for p in &all_players {
+    for (_, _, p) in &players {
         if p.id == 0 {
             p1_alive = true;
         } else if p.id == 1 {
@@ -88,7 +62,7 @@ pub fn bm_exit_and_respawn(
     if !p1_alive && stage.p1_lives >= 0 && stage.p1_respawn <= 0.0 {
         spawn_bm_player(&mut commands, &art, 0, P1_SPAWN);
     }
-    if !p2_alive && stage.p2_lives >= 0 && stage.p2_respawn <= 0.0 {
+    if stage.two_player && !p2_alive && stage.p2_lives >= 0 && stage.p2_respawn <= 0.0 {
         spawn_bm_player(&mut commands, &art, 1, P2_SPAWN);
     }
 }
@@ -139,14 +113,8 @@ mod tests {
 
     fn fresh_stage() -> BMStage {
         BMStage {
-            level: 1,
-            time_left: 60.0,
-            p1_lives: 3,
-            p2_lives: 3,
-            p1_respawn: 0.0,
-            p2_respawn: 0.0,
-            all_enemies_dead_msg_shown: false,
-            status: String::new(),
+            time_left: 60.,
+            ..BMStage::new(1)
         }
     }
 

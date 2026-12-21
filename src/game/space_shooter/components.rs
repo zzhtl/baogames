@@ -40,17 +40,24 @@ pub enum EnemyKind {
 
 impl EnemyKind {
     pub fn size(self) -> Vec2 {
+        use super::sprites::*;
         match self {
-            EnemyKind::Scout => Vec2::new(28.0, 28.0),
-            EnemyKind::Sniper => Vec2::new(34.0, 24.0),
-            EnemyKind::Bomber => Vec2::new(54.0, 36.0),
-            EnemyKind::Carrier => Vec2::new(32.0, 32.0),
-            EnemyKind::Boss => Vec2::new(170.0, 110.0),
+            Self::Scout => ENEMY_SCOUT.size,
+            Self::Sniper => ENEMY_SNIPER.size,
+            Self::Bomber => ENEMY_BOMBER.size,
+            Self::Carrier => ENEMY_CARRIER.size,
+            Self::Boss => ENEMY_BOSS.size,
         }
     }
     pub fn collider(self) -> Vec2 {
-        let s = self.size();
-        Vec2::new(s.x * 0.85, s.y * 0.85)
+        // 判定区在机身内，窄长的狙击机按机身宽度判定。
+        match self {
+            Self::Scout => Vec2::new(31.0, 27.0),
+            Self::Sniper => Vec2::new(22.0, 41.0),
+            Self::Bomber => Vec2::new(51.0, 35.0),
+            Self::Carrier => Vec2::splat(36.0),
+            Self::Boss => self.size() * 0.85,
+        }
     }
     pub fn hp(self) -> i32 {
         match self {

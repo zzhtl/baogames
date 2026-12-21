@@ -9,7 +9,9 @@ use super::components::EnemyKind;
 pub struct SpaceControls {
     movement: Vec2,
     firing: bool,
-    roll_buffered: bool,
+    pub roll_buffered: bool,
+    pub target: Option<Vec2>,
+    pub shot_pending: bool,
 }
 
 impl SpaceControls {

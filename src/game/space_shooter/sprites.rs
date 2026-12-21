@@ -10,9 +10,9 @@ use crate::parts;
 
 use super::palette::*;
 
-/// 玩家蓝色喷气战斗机（朝上）。包络 18×30。
+/// 玩家蓝色喷气战斗机（朝上）。包络 55×55。
 pub const SHIP_PLAYER: SpriteDef = SpriteDef {
-    size: Vec2::new(18.0, 30.0),
+    size: Vec2::new(55.0, 55.0),
     parts: parts![
         // 后掠翼（靠下更宽）
         (0.0, -5.0, 30.0, 6.0, P_WING, 0.04),
@@ -40,9 +40,9 @@ pub const SHIP_PLAYER: SpriteDef = SpriteDef {
     ],
 };
 
-/// 侦察机 Scout（朝下，红，小巧）。28×28。
+/// 侦察机 Scout（朝下，红，小巧）。42×42。
 pub const ENEMY_SCOUT: SpriteDef = SpriteDef {
-    size: Vec2::new(28.0, 28.0),
+    size: Vec2::new(42.0, 42.0),
     parts: parts![
         (0.0, 4.0, 24.0, 6.0, COLOR_E_SCOUT_DK, 0.04),
         (-10.0, 5.0, 5.0, 5.0, COLOR_E_SCOUT, 0.04),
@@ -56,9 +56,9 @@ pub const ENEMY_SCOUT: SpriteDef = SpriteDef {
     ],
 };
 
-/// 狙击机 Sniper（朝下，橙，带双侧炮）。34×24。
+/// 狙击机 Sniper（朝下，橙，带双侧炮）。45×55。
 pub const ENEMY_SNIPER: SpriteDef = SpriteDef {
-    size: Vec2::new(34.0, 24.0),
+    size: Vec2::new(45.0, 55.0),
     parts: parts![
         (0.0, 3.0, 34.0, 6.0, COLOR_E_SNIPER_DK, 0.04),
         (0.0, 0.0, 14.0, 16.0, COLOR_E_SNIPER, 0.05),
@@ -72,9 +72,9 @@ pub const ENEMY_SNIPER: SpriteDef = SpriteDef {
     ],
 };
 
-/// 轰炸机 Bomber（朝下，绿，大翼 + 双引擎）。54×36。
+/// 轰炸机 Bomber（朝下，绿，大翼 + 双引擎）。66×54。
 pub const ENEMY_BOMBER: SpriteDef = SpriteDef {
-    size: Vec2::new(54.0, 36.0),
+    size: Vec2::new(66.0, 54.0),
     parts: parts![
         (0.0, 6.0, 54.0, 9.0, COLOR_E_BOMBER_DK, 0.04),
         (0.0, 0.0, 22.0, 24.0, COLOR_E_BOMBER, 0.05),
@@ -91,9 +91,9 @@ pub const ENEMY_BOMBER: SpriteDef = SpriteDef {
     ],
 };
 
-/// 补给机 Carrier（朝下，品红，方正带亮核）。32×32。
+/// 补给机 Carrier（朝下，品红，方正带亮核）。46×46。
 pub const ENEMY_CARRIER: SpriteDef = SpriteDef {
-    size: Vec2::new(32.0, 32.0),
+    size: Vec2::new(46.0, 46.0),
     parts: parts![
         (0.0, 0.0, 26.0, 24.0, COLOR_E_CARRIER, 0.05),
         (-8.0, 2.0, 4.0, 18.0, COLOR_E_CARRIER_HI, 0.053),

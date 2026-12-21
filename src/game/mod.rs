@@ -15,6 +15,7 @@ pub mod memory_match;
 mod menu;
 mod model;
 mod overlay;
+mod pointer;
 pub mod puzzle;
 pub mod schulte;
 pub mod simon;
@@ -117,68 +118,58 @@ pub fn run() {
     )
     .add_systems(
         PreUpdate,
-        super_mario::mario_sample_input
+        pointer::sample
             .after(ActionInputSet)
+            .run_if(in_state(AppState::Playing)),
+    )
+    .add_systems(
+        PreUpdate,
+        super_mario::mario_sample_input
+            .after(pointer::sample)
             .run_if(in_state(AppState::Playing))
             .run_if(resource_exists::<super_mario::MarioStage>),
     )
     .add_systems(
         PreUpdate,
         contra::contra_sample_input
-            .after(ActionInputSet)
+            .after(pointer::sample)
             .run_if(in_state(AppState::Playing))
             .run_if(resource_exists::<contra::ContraStage>),
     )
     .add_systems(
         PreUpdate,
         tank::tank_sample_input
-            .after(ActionInputSet)
+            .after(pointer::sample)
             .run_if(in_state(AppState::Playing))
             .run_if(resource_exists::<tank::TankStage>),
     )
     .add_systems(
         PreUpdate,
         bomb_maze::bm_sample_input
-            .after(ActionInputSet)
+            .after(pointer::sample)
             .run_if(in_state(AppState::Playing))
             .run_if(resource_exists::<bomb_maze::BMStage>),
     )
     .add_systems(
         PreUpdate,
         space_shooter::space_sample_input
-            .after(ActionInputSet)
+            .after(pointer::sample)
             .run_if(in_state(AppState::Playing))
             .run_if(resource_exists::<space_shooter::SpaceState>),
     )
     .add_systems(
         PreUpdate,
         bubble_shooter::bubble_sample_input
-            .after(ActionInputSet)
+            .after(pointer::sample)
             .run_if(in_state(AppState::Playing))
             .run_if(resource_exists::<bubble_shooter::BubbleStage>),
     )
     .add_systems(
         PreUpdate,
-        sokoban::sokoban_sample_input
-            .after(ActionInputSet)
-            .run_if(in_state(AppState::Playing))
-            .run_if(resource_exists::<sokoban::SokobanStage>),
-    )
-    .add_systems(
-        PreUpdate,
-        // 八款益智游戏共用一个输入缓冲：同一时刻只有一个游戏在跑，
-        // 资源由各自的 setup_stage 插入，所以只需注册这一条。
         puzzle::puzzle_sample_input
-            .after(ActionInputSet)
+            .after(pointer::sample)
             .run_if(in_state(AppState::Playing))
             .run_if(resource_exists::<puzzle::PuzzleControls>),
-    )
-    .add_systems(
-        PreUpdate,
-        memory_match::memory_sample_input
-            .after(ActionInputSet)
-            .run_if(in_state(AppState::Playing))
-            .run_if(resource_exists::<memory_match::MemoryStage>),
     )
     .add_systems(
         Update,
@@ -687,6 +678,14 @@ fn setup_game(
         art.backdrop(&mut commands, selected.0, canvas.display_mode.world_width());
     }
 
+    commands.insert_resource(pointer::GamePointer::default());
+    pointer::navigation(&mut commands, &art, &font, hud_root, selected.0);
+    if selected.0 != GameKind::Tank
+        && !(selected.0.category() == GameCategory::Board && save.board_mode == BoardMode::Local)
+    {
+        commands.insert_resource(crate::common::input::ArrowShortcuts);
+    }
+
     match selected.0 {
         GameKind::Tank => tank::setup_stage(
             &mut commands,
@@ -756,37 +755,42 @@ fn setup_game(
 }
 
 fn pause_and_result_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    pointer: Res<pointer::GamePointer>,
     actions: Res<ActionState>,
     mut session: ResMut<GameSession>,
     mut next_state: ResMut<NextState<AppState>>,
-    selected: Res<SelectedGame>,
+    overlay: Query<(), With<OverlayEntity>>,
     music_q: Query<&AudioSink, With<MusicEntity>>,
 ) {
     let player = PlayerSlot::One;
-    if actions.just_pressed(player, InputAction::Start) {
-        if session.finished {
+    let pressed = |action| actions.just_pressed(player, action) || pointer.action == Some(action);
+    if keys.just_pressed(KeyCode::Escape) || pressed(InputAction::Back) {
+        next_state.set(AppState::Menu);
+        return;
+    }
+    if session.finished {
+        // 固定步可能刚用这次确认答完最后一题。等结算画面出现后再响应下一次按键。
+        let visible = !overlay.is_empty() || session.kind.category() == GameCategory::Board;
+        if visible && (pressed(InputAction::Start) || pressed(InputAction::Primary)) {
             next_state.set(AppState::Playing);
+        }
+        return;
+    }
+    if pressed(InputAction::Start) {
+        session.paused = !session.paused;
+        session.status = if session.paused {
+            "已暂停 · Esc 回大厅".to_string()
         } else {
-            session.paused = !session.paused;
-            session.status = if session.paused {
-                "已暂停：开始键继续，返回键回到菜单".to_string()
+            session.kind.goal_text().to_string()
+        };
+        for sink in &music_q {
+            if session.paused {
+                sink.pause();
             } else {
-                selected.0.goal_text().to_string()
-            };
-            for sink in &music_q {
-                if session.paused {
-                    sink.pause();
-                } else {
-                    sink.play();
-                }
+                sink.play();
             }
         }
-    }
-    if actions.just_pressed(player, InputAction::Back) {
-        next_state.set(AppState::Menu);
-    }
-    if session.finished && actions.just_pressed(player, InputAction::Primary) {
-        next_state.set(AppState::Playing);
     }
 }
 
@@ -895,13 +899,75 @@ fn cleanup_stage_resources(mut commands: Commands) {
     commands.remove_resource::<spotdiff::SpotDiffStage>();
     commands.remove_resource::<training::TrainingStage>();
     commands.remove_resource::<board::BoardStage>();
-    // 益智八款共用的输入缓冲（非益智关卡时本就不存在，remove 是空操作）。
+    commands.remove_resource::<pointer::GamePointer>();
+    commands.remove_resource::<crate::common::input::ArrowShortcuts>();
     commands.remove_resource::<puzzle::PuzzleControls>();
 }
 
 #[cfg(test)]
 mod progression_tests {
     use super::*;
+
+    fn input_app(paused: bool, finished: bool) -> App {
+        let mut app = App::new();
+        app.add_plugins(ActionInputPlugin)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<pointer::GamePointer>()
+            .init_resource::<NextState<AppState>>()
+            .insert_resource(GameSession {
+                kind: GameKind::Schulte,
+                level: 1,
+                score: 0,
+                lives: 3,
+                paused,
+                finished,
+                won: finished,
+                status: String::new(),
+            })
+            .add_systems(Update, pause_and_result_input);
+        app
+    }
+
+    #[test]
+    fn escape_goes_straight_to_the_lobby() {
+        for (paused, finished) in [(false, false), (true, false), (false, true)] {
+            let mut app = input_app(paused, finished);
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::Escape);
+            app.update();
+            assert!(matches!(
+                app.world().resource::<NextState<AppState>>(),
+                NextState::Pending(AppState::Menu)
+            ));
+        }
+    }
+
+    #[test]
+    fn final_answer_does_not_also_skip_the_result_screen() {
+        let mut app = input_app(false, true);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyJ);
+        app.update();
+        assert!(matches!(
+            app.world().resource::<NextState<AppState>>(),
+            NextState::Unchanged
+        ));
+        app.world_mut().spawn(OverlayEntity);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::KeyJ);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyJ);
+        app.update();
+        assert!(matches!(
+            app.world().resource::<NextState<AppState>>(),
+            NextState::Pending(AppState::Playing)
+        ));
+    }
 
     #[test]
     fn victory_selects_unlocked_next_level() {

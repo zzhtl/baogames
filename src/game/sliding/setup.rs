@@ -68,7 +68,7 @@ pub fn setup_stage(
         moves: 0,
         history: Vec::new(),
         time_left: total_time,
-        message: "方向键=块的去向".to_string(),
+        message: "点空格旁边的数字滑动".to_string(),
         message_clock: 2.6,
     });
 }

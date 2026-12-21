@@ -4,6 +4,7 @@ use crate::common::audio::{PlaySfx, SfxKind};
 use crate::common::input::ActionState;
 use crate::common::settings::{InputAction, PlayerSlot};
 use crate::game::model::{GameSession, SaveData};
+use crate::game::pointer::GamePointer;
 
 use super::super::components::*;
 use super::super::constants::*;
@@ -11,6 +12,9 @@ use super::super::resources::MarioControls;
 use super::super::setup_actors::spawn_fireball;
 
 pub fn mario_sample_input(
+    camera: Single<&Transform, With<crate::common::pixel_canvas::InGameCamera>>,
+    player_pos: Single<&Transform, With<MarioPlayer>>,
+    pointer: Res<GamePointer>,
     actions: Res<ActionState>,
     save: Res<SaveData>,
     session: Res<GameSession>,
@@ -22,13 +26,15 @@ pub fn mario_sample_input(
     }
 
     let player = PlayerSlot::One;
-    controls.horizontal = actions.movement(player).x;
+    controls.horizontal = pointer
+        .horizontal(&player_pos, &camera)
+        .unwrap_or(actions.movement(player).x);
     controls.run_held = actions.pressed(player, InputAction::Primary);
-    controls.jump_held = actions.pressed(player, InputAction::Secondary);
-    if actions.just_pressed(player, InputAction::Secondary) {
+    controls.jump_held = pointer.right_held || actions.pressed(player, InputAction::Secondary);
+    if pointer.right || actions.just_pressed(player, InputAction::Secondary) {
         controls.latch_jump(save.settings.gameplay_profile);
     }
-    if actions.just_pressed(player, InputAction::Primary) {
+    if pointer.click.is_some() || actions.just_pressed(player, InputAction::Primary) {
         controls.fire_buffer_ticks = controls.fire_buffer_ticks.max(2);
     }
 }

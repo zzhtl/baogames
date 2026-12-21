@@ -8,7 +8,7 @@ use bevy::prelude::*;
 
 use super::components::*;
 use super::constants::*;
-use super::generator::{cell_to_tile, generate, pick_key_tile, tile_dims};
+use super::generator::{cell_to_tile, generate, pick_key_tile, switches, tile_dims};
 use super::palette;
 use super::resources::MazeStage;
 
@@ -24,13 +24,15 @@ pub fn setup_stage(
 
     let (cells_w, cells_h) = cells_for(level, age);
     let (w, h) = tile_dims(cells_w, cells_h);
-    let walls = generate(cells_w, cells_h, &mut rand::thread_rng());
+    let mut rng = rand::thread_rng();
+    let walls = generate(cells_w, cells_h, &mut rng);
     let start = cell_to_tile(0, 0);
     let exit = cell_to_tile(cells_w - 1, cells_h - 1);
     let key = needs_key(level)
         .then(|| pick_key_tile(&walls, w, h, start, exit))
         .flatten();
 
+    let switches = switches(&walls, w, level, key, exit, &mut rng);
     let layout = GridLayout::fit(w as i32, h as i32);
     let cell = layout.cell_size;
 
@@ -150,6 +152,51 @@ pub fn setup_stage(
             MazeKey,
         );
     }
+    for (index, switch) in switches.iter().enumerate() {
+        let color = if index == 0 {
+            Color::srgb(0.05, 0.40, 0.85)
+        } else {
+            Color::srgb(0.92, 0.32, 0.04)
+        };
+        let (x, y) = switch.pad;
+        let center = layout.cell_center(x, y);
+        let pad = commands
+            .spawn((
+                art.rounded(Vec2::splat(cell * 0.87), color),
+                Transform::from_translation(center.extend(0.4)),
+                MazeTile { col: x, row: y },
+                GameEntity,
+            ))
+            .id();
+        let (x, y) = switch.barrier;
+        let horizontal = x % 2 == 0;
+        let gate = commands
+            .spawn((
+                Sprite::from_color(color, Vec2::splat(cell * 0.96)),
+                Transform::from_translation(layout.cell_center(x, y).extend(0.4)),
+                MazeTile { col: x, row: y },
+                MazeBarrier(index),
+                GameEntity,
+            ))
+            .id();
+        let symbol = if index == 0 { 6 } else { 0 };
+        for (parent, scale) in [(pad, 0.64), (gate, 0.54)] {
+            commands.spawn((
+                art.collection
+                    .form(symbol, Vec2::splat(cell * scale), Color::WHITE),
+                Transform::from_xyz(0.0, 0.0, 0.1),
+                ChildOf(parent),
+            ));
+        }
+        for sign in [-1.0, 1.0] {
+            let offset = if horizontal { Vec2::X } else { Vec2::Y };
+            commands.spawn((
+                Sprite::from_color(storybook::CREAM, (Vec2::splat(0.86) - offset * 0.75) * cell),
+                Transform::from_translation((offset * sign * cell * 0.36).extend(0.1)),
+                ChildOf(gate),
+            ));
+        }
+    }
     let start_pos = snap2(layout.cell_center(start.0 as i32, start.1 as i32));
     commands.spawn((
         StoryArt::picture(&art.guide, Vec2::splat(cell * 0.90)),
@@ -179,16 +226,22 @@ pub fn setup_stage(
         exit: (exit.0 as i32, exit.1 as i32),
         key: key.map(|(x, y)| (x as i32, y as i32)),
         has_key: false,
+        switches,
+        active: None,
+        destination: None,
         fog_radius: fog_radius(level, age),
         steps: 0,
         backtracks: 0,
         move_cd: 0.0,
         time_left: total_time,
-        message: if needs_key(level) {
-            "找到金钥匙，再去拱门".to_string()
-        } else {
-            "带小熊猫走到右下角的拱门".to_string()
-        },
+        message: match level {
+            1..=2 => "点直路上的格子走过去，路口自己选",
+            3..=4 => "先找岔路里的钥匙，再去拱门",
+            5..=6 => "踩蓝色圆钮开门，再拿钥匙",
+            7 => "一次只能开一种颜色的门",
+            _ => "找门上相同的图案，一次开一扇门",
+        }
+        .to_string(),
         message_clock: 2.4,
     });
 }

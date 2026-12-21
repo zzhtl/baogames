@@ -26,7 +26,7 @@ pub fn cell_to_pos(col: i32, row: i32, descend: usize) -> Vec2 {
     } else {
         0.0
     };
-    let x = PLAY_LEFT + BUBBLE_R + offset + col as f32 * BUBBLE_D;
+    let x = GRID_LEFT + BUBBLE_R + offset + col as f32 * BUBBLE_D;
     let y = PLAY_TOP - TOP_PAD - BUBBLE_R - (row as f32 + descend as f32) * ROW_H;
     Vec2::new(x, y)
 }
@@ -74,7 +74,7 @@ pub fn snap_nearest_empty(
         } else {
             0.0
         };
-        let col_f = (pos.x - PLAY_LEFT - BUBBLE_R - offset) / BUBBLE_D;
+        let col_f = (pos.x - GRID_LEFT - BUBBLE_R - offset) / BUBBLE_D;
         let col0 = col_f.round() as i32;
         for c in (col0 - 1)..=(col0 + 1) {
             if !cell_valid(c, r) {

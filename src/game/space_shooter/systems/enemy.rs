@@ -1,3 +1,4 @@
+use crate::game::storybook::StoryArt;
 use bevy::prelude::*;
 
 use crate::game::model::{GameKind, GameSession};
@@ -82,6 +83,7 @@ pub fn space_spawner(
 }
 
 pub fn space_enemy_ai(
+    art: Res<StoryArt>,
     mut commands: Commands,
     time: Res<Time>,
     session: Res<GameSession>,
@@ -102,7 +104,14 @@ pub fn space_enemy_ai(
         enemy.fire_cd_left -= delta;
         if enemy.fire_cd_left <= 0.0 && t.translation.y < PLAY_TOP - 20.0 {
             let pos = t.translation.truncate();
-            fire_enemy_volley(&mut commands, pos, enemy.kind, enemy.time_alive, player_pos);
+            fire_enemy_volley(
+                &mut commands,
+                &art,
+                pos,
+                enemy.kind,
+                enemy.time_alive,
+                player_pos,
+            );
             enemy.fire_cd_left = enemy.kind.fire_period(session.level);
         }
 
@@ -155,6 +164,7 @@ fn update_enemy_position(t: &mut Transform, enemy: &SpaceEnemy, delta: f32, leve
 
 fn fire_enemy_volley(
     commands: &mut Commands,
+    art: &StoryArt,
     pos: Vec2,
     kind: EnemyKind,
     time_alive: f32,
@@ -164,11 +174,10 @@ fn fire_enemy_volley(
         EnemyKind::Scout => {
             spawn_bullet(
                 commands,
+                art,
                 pos + Vec2::new(0.0, -16.0),
                 Vec2::new(0.0, -ENEMY_BULLET_SPEED),
                 false,
-                1,
-                Color::srgb(1.0, 0.55, 0.4),
                 Vec2::new(6.0, 10.0),
             );
         }
@@ -177,11 +186,10 @@ fn fire_enemy_volley(
                 let dir = (pp - pos).normalize_or_zero();
                 spawn_bullet(
                     commands,
+                    art,
                     pos + dir * 18.0,
                     dir * ENEMY_BULLET_SPEED * 1.15,
                     false,
-                    1,
-                    Color::srgb(1.0, 0.78, 0.32),
                     Vec2::new(7.0, 7.0),
                 );
             }
@@ -190,11 +198,10 @@ fn fire_enemy_volley(
             for &dx in &[-110.0_f32, 0.0, 110.0] {
                 spawn_bullet(
                     commands,
+                    art,
                     pos + Vec2::new(0.0, -18.0),
                     Vec2::new(dx, -ENEMY_BULLET_SPEED),
                     false,
-                    1,
-                    Color::srgb(0.7, 0.95, 0.6),
                     Vec2::new(7.0, 11.0),
                 );
             }
@@ -202,20 +209,20 @@ fn fire_enemy_volley(
         EnemyKind::Carrier => {
             spawn_bullet(
                 commands,
+                art,
                 pos + Vec2::new(0.0, -16.0),
                 Vec2::new(0.0, -ENEMY_BULLET_SPEED * 0.85),
                 false,
-                1,
-                Color::srgb(1.0, 0.55, 0.95),
                 Vec2::new(8.0, 8.0),
             );
         }
-        EnemyKind::Boss => fire_boss_pattern(commands, pos, time_alive, player_pos),
+        EnemyKind::Boss => fire_boss_pattern(commands, art, pos, time_alive, player_pos),
     }
 }
 
 fn fire_boss_pattern(
     commands: &mut Commands,
+    art: &StoryArt,
     pos: Vec2,
     time_alive: f32,
     player_pos: Option<Vec2>,
@@ -229,11 +236,10 @@ fn fire_boss_pattern(
                 let dir = Vec2::new(angle.cos(), angle.sin());
                 spawn_bullet(
                     commands,
+                    art,
                     pos + Vec2::new(0.0, -36.0),
                     dir * ENEMY_BULLET_SPEED,
                     false,
-                    1,
-                    Color::srgb(1.0, 0.55, 0.5),
                     Vec2::new(9.0, 9.0),
                 );
             }
@@ -246,11 +252,10 @@ fn fire_boss_pattern(
                     let dir = (pp - from).normalize_or_zero();
                     spawn_bullet(
                         commands,
+                        art,
                         from,
                         dir * ENEMY_BULLET_SPEED * 1.1,
                         false,
-                        1,
-                        Color::srgb(1.0, 0.78, 0.4),
                         Vec2::new(8.0, 8.0),
                     );
                 }
@@ -264,11 +269,10 @@ fn fire_boss_pattern(
                 let dir = Vec2::new(a.cos(), a.sin());
                 spawn_bullet(
                     commands,
+                    art,
                     pos + dir * 30.0,
                     dir * ENEMY_BULLET_SPEED * 0.85,
                     false,
-                    1,
-                    Color::srgb(1.0, 0.45, 0.55),
                     Vec2::new(8.0, 8.0),
                 );
             }

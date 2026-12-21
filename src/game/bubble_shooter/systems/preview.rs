@@ -2,23 +2,35 @@ use bevy::prelude::*;
 
 use crate::game::model::{GameKind, GameSession};
 
-use super::super::components::{BubbleColor, NextBubbleSprite, palette};
+use super::super::components::{BubbleColor, LoadedBubble, NextBubbleSprite, palette};
 use super::super::resources::{BubbleAssets, BubbleStage};
+
+type Magazine<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut Sprite,
+        &'static mut BubbleColor,
+        Has<LoadedBubble>,
+    ),
+    Or<(With<NextBubbleSprite>, With<LoadedBubble>)>,
+>;
 
 pub fn bubble_next_preview_update(
     assets: Res<BubbleAssets>,
     session: Res<GameSession>,
     stage: Res<BubbleStage>,
-    mut q: Query<(&mut Sprite, &mut BubbleColor), With<NextBubbleSprite>>,
+    mut q: Magazine,
 ) {
     if session.kind != GameKind::BubbleBobble {
         return;
     }
-    for (mut sp, mut bc) in &mut q {
-        if bc.0 != stage.next {
-            bc.0 = stage.next;
-            sp.color = palette(stage.next);
-            sp.image = assets.stamped[stage.next as usize].clone();
+    for (mut sp, mut bc, loaded) in &mut q {
+        let color = if loaded { stage.current } else { stage.next };
+        if bc.0 != color {
+            bc.0 = color;
+            sp.color = palette(color);
+            sp.image = assets.stamped[color as usize].clone();
         }
     }
 }

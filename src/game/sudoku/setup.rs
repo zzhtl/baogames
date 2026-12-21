@@ -80,6 +80,32 @@ pub fn setup_stage(
         (SudokuHud, SudokuScoreHud, SudokuMessage),
     );
 
+    for digit in 0..=size {
+        let key = digit_key(digit as u8, spec.size as u8);
+        art.plaque(
+            commands,
+            key.center(),
+            key.size(),
+            storybook::CREAM,
+            storybook::EDGE,
+            0.0,
+        );
+        let label = if digit == 0 {
+            "擦除".to_string()
+        } else {
+            digit.to_string()
+        };
+        crate::game::hud::hud_text(
+            commands,
+            font,
+            hud_root,
+            &label,
+            key.center(),
+            21.0,
+            storybook::PINE,
+            (),
+        );
+    }
     let total_time = time_for(level, age);
     let mut stage = SudokuStage {
         spec,
@@ -92,11 +118,22 @@ pub fn setup_stage(
         time_left: total_time,
         initial_time: total_time,
         mistakes: 0,
-        message: "动作一+1 动作二-1".to_string(),
+        message: "先点空格，再点右边的数字".to_string(),
         message_clock: 2.6,
     };
     stage.refresh_conflicts();
     commands.insert_resource(stage);
+}
+
+pub(super) fn digit_key(digit: u8, size: u8) -> Rect {
+    let index = if digit == 0 { size } else { digit - 1 };
+    let x = if digit == 0 && size.is_multiple_of(2) {
+        273.0
+    } else {
+        240.0 + 66.0 * f32::from(index % 2)
+    };
+    let y = 33.0 * f32::from(size / 2) - 66.0 * f32::from(index / 2);
+    Rect::from_center_size(Vec2::new(x, y), Vec2::splat(56.0))
 }
 
 pub fn digit_label(value: u8) -> String {

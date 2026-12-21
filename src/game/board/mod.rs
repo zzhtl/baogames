@@ -15,11 +15,11 @@ mod xiangqi;
 
 use crate::common::audio::{PlaySfx, SfxKind};
 use crate::common::input::ActionState;
-use crate::common::pixel_canvas::{PixelCanvasConfig, cursor_world};
 use crate::common::settings::{InputAction, PlayerSlot};
 use crate::game::model::{
     AppState, BoardMode, Difficulty, GameKind, GameSession, GoSize, SaveData,
 };
+use crate::game::pointer::GamePointer;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use cozy_chess::Piece;
@@ -334,9 +334,7 @@ pub(super) fn input(
     mut stage: ResMut<BoardStage>,
     mut session: ResMut<GameSession>,
     actions: Res<ActionState>,
-    mouse: Res<ButtonInput<MouseButton>>,
-    windows: Query<&Window>,
-    canvas: Res<PixelCanvasConfig>,
+    pointer: Res<GamePointer>,
     buttons: Query<&Button>,
     mut next: ResMut<NextState<AppState>>,
     mut sfx: MessageWriter<PlaySfx>,
@@ -346,14 +344,7 @@ pub(super) fn input(
     if session.paused {
         return;
     }
-    let mouse_pos = if mouse.just_pressed(MouseButton::Left) {
-        windows
-            .single()
-            .ok()
-            .and_then(|w| cursor_world(w, &canvas, w.cursor_position()?))
-    } else {
-        None
-    };
+    let mouse_pos = pointer.click;
     let clicked =
         mouse_pos.and_then(|p| buttons.iter().find(|b| b.bounds.contains(p)).map(|b| b.cmd));
     let acting_side = stage.go_reviewer().unwrap_or(stage.pos.turn);

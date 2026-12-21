@@ -1,8 +1,10 @@
+use crate::game::storybook::StoryArt;
 use bevy::prelude::*;
 
 use crate::common::audio::{PlaySfx, SfxKind};
 use crate::common::input::ActionState;
 use crate::game::model::{GameKind, GameSession};
+use crate::game::pointer::GamePointer;
 
 use super::super::components::*;
 use super::super::constants::*;
@@ -10,6 +12,7 @@ use super::super::resources::{SpaceControls, SpaceState};
 use super::super::setup::{spawn_bullet, spawn_muzzle_flash};
 
 pub fn space_sample_input(
+    pointer: Res<GamePointer>,
     actions: Res<ActionState>,
     session: Res<GameSession>,
     mut controls: ResMut<SpaceControls>,
@@ -19,9 +22,15 @@ pub fn space_sample_input(
         return;
     }
     controls.sample(&actions);
+    let field = Rect::new(PLAY_LEFT, PLAY_BOTTOM, PLAY_RIGHT, PLAY_TOP);
+    controls.target = pointer.held.filter(|&pos| field.contains(pos));
+    controls.roll_buffered |= pointer.right;
+    controls.shot_pending |= pointer.click.is_some_and(|p| field.contains(p));
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn space_player_input(
+    art: Res<StoryArt>,
     mut commands: Commands,
     time: Res<Time>,
     mut controls: ResMut<SpaceControls>,
@@ -38,7 +47,9 @@ pub fn space_player_input(
     if dir.length_squared() > 1.0 {
         dir = dir.normalize();
     }
-    let firing = controls.firing();
+    let firing = std::mem::take(&mut controls.shot_pending)
+        || controls.firing()
+        || controls.target.is_some();
     let roll_requested = controls.take_roll();
     let fire_cd = match state.power {
         0 | 1 => PLAYER_FIRE_CD_LV1,
@@ -46,13 +57,14 @@ pub fn space_player_input(
         _ => PLAYER_FIRE_CD_LV3,
     };
     for (mut t, mut player) in &mut players {
+        if let Some(target) = controls.target {
+            dir = ((target - t.translation.truncate()) / (PLAYER_SPEED * delta))
+                .clamp_length_max(1.0);
+        }
         t.translation.x += dir.x * PLAYER_SPEED * delta;
         t.translation.y += dir.y * PLAYER_SPEED * delta;
-        t.translation.x = t
-            .translation
-            .x
-            .clamp(PLAY_LEFT + 14.0, PLAY_RIGHT - 14.0);
-        t.translation.y = t.translation.y.clamp(PLAY_BOTTOM + 18.0, PLAY_TOP - 18.0);
+        t.translation.x = t.translation.x.clamp(PLAY_LEFT + 25.0, PLAY_RIGHT - 25.0);
+        t.translation.y = t.translation.y.clamp(PLAY_BOTTOM + 30.0, PLAY_TOP - 26.0);
         player.fire_cd_left = (player.fire_cd_left - delta).max(0.0);
         player.invincible_left = (player.invincible_left - delta).max(0.0);
         player.roll_left = (player.roll_left - delta).max(0.0);
@@ -75,8 +87,8 @@ pub fn space_player_input(
         }
         if firing && player.roll_left <= 0.0 && player.fire_cd_left <= 0.0 {
             let pos = t.translation.truncate();
-            fire_player_volley(&mut commands, pos, state.power);
-            spawn_muzzle_flash(&mut commands, pos + Vec2::new(0.0, 21.0));
+            fire_player_volley(&mut commands, &art, pos, state.power);
+            spawn_muzzle_flash(&mut commands, &art, pos + Vec2::new(0.0, 28.0));
             sfx.write(PlaySfx(SfxKind::Shoot));
             player.fire_cd_left = fire_cd;
             player.recoil_left = 0.06;
@@ -84,61 +96,28 @@ pub fn space_player_input(
     }
 }
 
-fn fire_player_volley(commands: &mut Commands, pos: Vec2, power: u8) {
-    let bullet_color = Color::srgb(1.0, 0.92, 0.42);
+fn fire_player_volley(commands: &mut Commands, art: &StoryArt, pos: Vec2, power: u8) {
+    let mut fire = |offset: Vec2, velocity: Vec2, size| {
+        spawn_bullet(commands, art, pos + offset, velocity, true, size);
+    };
+    let straight = Vec2::Y * PLAYER_BULLET_SPEED;
+    let size = Vec2::new(5.0, 14.0);
     match power {
-        0 | 1 => {
-            spawn_bullet(
-                commands,
-                pos + Vec2::new(0.0, 18.0),
-                Vec2::new(0.0, PLAYER_BULLET_SPEED),
-                true,
-                1,
-                bullet_color,
-                Vec2::new(5.0, 14.0),
-            );
-        }
+        0 | 1 => fire(Vec2::Y * 26.0, straight, size),
         2 => {
-            for x_off in [-7.0_f32, 7.0] {
-                spawn_bullet(
-                    commands,
-                    pos + Vec2::new(x_off, 16.0),
-                    Vec2::new(0.0, PLAYER_BULLET_SPEED),
-                    true,
-                    1,
-                    bullet_color,
-                    Vec2::new(5.0, 14.0),
-                );
+            for x in [-9.0, 9.0] {
+                fire(Vec2::new(x, 20.0), straight, size);
             }
         }
         _ => {
-            spawn_bullet(
-                commands,
-                pos + Vec2::new(0.0, 20.0),
-                Vec2::new(0.0, PLAYER_BULLET_SPEED),
-                true,
-                1,
-                bullet_color,
-                Vec2::new(6.0, 16.0),
-            );
-            spawn_bullet(
-                commands,
-                pos + Vec2::new(-10.0, 14.0),
-                Vec2::new(-110.0, PLAYER_BULLET_SPEED * 0.96),
-                true,
-                1,
-                bullet_color,
-                Vec2::new(5.0, 14.0),
-            );
-            spawn_bullet(
-                commands,
-                pos + Vec2::new(10.0, 14.0),
-                Vec2::new(110.0, PLAYER_BULLET_SPEED * 0.96),
-                true,
-                1,
-                bullet_color,
-                Vec2::new(5.0, 14.0),
-            );
+            fire(Vec2::Y * 26.0, straight, Vec2::new(6.0, 16.0));
+            for sign in [-1.0, 1.0] {
+                fire(
+                    Vec2::new(13.0 * sign, 15.0),
+                    Vec2::new(110.0 * sign, straight.y * 0.96),
+                    size,
+                );
+            }
         }
     }
 }

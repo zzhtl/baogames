@@ -13,9 +13,6 @@ pub const LEVEL_TIME: [f32; 10] = [
     60.0, 80.0, 90.0, 120.0, 150.0, 155.0, 150.0, 190.0, 185.0, 180.0,
 ];
 
-/// 第几关起消除后图案会往下掉。
-pub const GRAVITY_FROM_LEVEL: u8 = 6;
-
 /// 5-7 岁档的棋盘与图案上限，也不开下落。
 pub const JUNIOR_MAX_GRID: (i32, i32) = (6, 4);
 pub const JUNIOR_MAX_PATTERNS: usize = 6;
@@ -51,8 +48,40 @@ pub fn patterns_for(level: u8, age: AgeTier) -> usize {
     wanted.clamp(1, (w * h / 2) as usize)
 }
 
-pub fn gravity_for(level: u8, age: AgeTier) -> bool {
-    !age.is_junior() && level.clamp(1, 10) >= GRAVITY_FROM_LEVEL
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shift {
+    Stay,
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+impl Shift {
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::Stay => "可以从棋盘外绕行",
+            Self::Left => "配对后向左靠拢",
+            Self::Right => "配对后向右靠拢",
+            Self::Up => "配对后向上靠拢",
+            Self::Down => "配对后向下靠拢",
+        }
+    }
+}
+
+pub fn shifts_for(level: u8, age: AgeTier) -> &'static [Shift] {
+    use Shift::*;
+    match (age.is_junior(), level) {
+        (_, 1..=4) => &[Stay],
+        (_, 5) => &[Left],
+        (true, 6..=7) => &[Right],
+        (true, _) => &[Left, Right],
+        (false, 6) => &[Down],
+        (false, 7) => &[Right],
+        (false, 8) => &[Up],
+        (false, 9) => &[Down, Left],
+        (false, _) => &[Down, Left, Up, Right],
+    }
 }
 
 pub fn time_for(level: u8, age: AgeTier) -> f32 {

@@ -15,7 +15,7 @@ pub(super) use resources::MemoryStage;
 pub(super) use setup::setup_stage;
 pub(super) use systems::{
     memory_card_flip_update, memory_check_finish, memory_cursor_follow, memory_hud_update,
-    memory_input, memory_render_sync, memory_sample_input,
+    memory_input, memory_render_sync,
 };
 
 #[cfg(test)]

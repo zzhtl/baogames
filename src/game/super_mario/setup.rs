@@ -35,6 +35,32 @@ pub fn setup_stage(
         GameEntity,
     ));
 
+    if level == 1 || level == 3 {
+        let message = if level == 1 {
+            "跳起来顶问号，收集道具"
+        } else {
+            "走到边缘，按住跳跃跳得更远"
+        };
+        let sign = art.plaque(
+            commands,
+            Vec2::new(TILE * 7.0, 62.0),
+            Vec2::new(274.0, 42.0),
+            storybook::CREAM,
+            storybook::EDGE,
+            Z_BG_FAR + 1.0,
+        );
+        hud_text(
+            commands,
+            font,
+            sign,
+            message,
+            Vec2::ZERO,
+            19.0,
+            storybook::INK,
+            (),
+        );
+    }
+
     let mut player_spawn = Vec2::new(2.0 * TILE, FLOOR_Y + TILE);
     let mut goomba_spawns: Vec<Vec2> = Vec::new();
     let mut koopa_green_spawns: Vec<Vec2> = Vec::new();
@@ -63,10 +89,10 @@ pub fn setup_stage(
                     row_idx == 0 || map[row_idx - 1].get(col_idx) != Some(&'G'),
                 ),
                 'B' => spawn_brick(commands, art, pos),
-                'Q' => spawn_question(commands, art, pos, QuestionContent::Coin),
-                'U' => spawn_question(commands, art, pos, QuestionContent::Mushroom),
-                '*' => spawn_question(commands, art, pos, QuestionContent::Star),
-                '1' => spawn_question(commands, art, pos, QuestionContent::OneUp),
+                'Q' => spawn_question(commands, art, font, pos, QuestionContent::Coin),
+                'U' => spawn_question(commands, art, font, pos, QuestionContent::Mushroom),
+                '*' => spawn_question(commands, art, font, pos, QuestionContent::Star),
+                '1' => spawn_question(commands, art, font, pos, QuestionContent::OneUp),
                 'S' => spawn_stone(commands, art, pos),
                 'D' => spawn_dark_block(commands, pos),
                 'p' => spawn_pipe_tile(commands, pos),
@@ -147,11 +173,11 @@ fn spawn_hud(commands: &mut Commands, font: &UiFont, art: &StoryArt, root: Entit
     .into_iter()
     .enumerate()
     {
-        let x = -274.0 + i as f32 * 137.0;
+        let x = -289.0 + i as f32 * 106.0;
         let panel = art.plaque(
             commands,
             Vec2::new(x, 241.0),
-            Vec2::new(130.0, 44.0),
+            Vec2::new(100.0, 44.0),
             storybook::CREAM,
             storybook::EDGE,
             0.0,

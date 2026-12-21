@@ -2,8 +2,7 @@ use bevy::prelude::*;
 use rand::prelude::*;
 use std::time::Duration;
 
-use crate::common::px::{px, snap};
-use crate::common::render::{UiFont, attach_sprite_parts, rect};
+use crate::common::render::{UiFont, attach_sprite_parts};
 use crate::game::hud::hud_text;
 use crate::game::model::{Collider, GameEntity, GameKind, Lifetime};
 use crate::game::storybook::{self, StoryArt, collection::CollectionArt};
@@ -24,13 +23,62 @@ pub fn setup_stage(
 ) {
     commands.insert_resource(SpaceControls::default());
     paint_background(commands, art);
-    spawn_starfield(commands);
+    spawn_starfield(commands, art);
 
-    spawn_player_ship(commands, Vec2::new(PLAYER_RESPAWN_X, PLAYER_RESPAWN_Y));
+    spawn_player_ship(commands, art, Vec2::new(PLAYER_RESPAWN_X, PLAYER_RESPAWN_Y));
     spawn_hud(commands, font, art, hud_root);
     use crate::common::settings::InputAction;
     let roll = bindings.binding(InputAction::Secondary).keyboard.label();
-    art.arcade_controls(commands, font, hud_root, bindings, &format!("{roll}　翻滚"));
+    let panel = art.plaque(
+        commands,
+        Vec2::new(236.0, -157.0),
+        Vec2::new(216.0, 119.0),
+        Color::srgb(0.06, 0.13, 0.26),
+        Color::srgb(0.28, 0.48, 0.63),
+        0.0,
+    );
+    commands.entity(panel).insert(ChildOf(hud_root));
+    for (x, frame, label) in [(166.0, 6, "我方"), (236.0, 7, "敌机"), (306.0, 10, "补给")] {
+        let mut sprite = CollectionArt::vehicle(frame, Vec2::splat(32.0));
+        sprite.flip_y = frame != 6;
+        commands.spawn((
+            sprite,
+            Transform::from_xyz(x, -121.0, 0.5),
+            ChildOf(hud_root),
+            GameEntity,
+        ));
+        hud_text(
+            commands,
+            font,
+            hud_root,
+            label,
+            Vec2::new(x, -149.0),
+            15.0,
+            storybook::CREAM,
+            (),
+        );
+    }
+    let fire = bindings.binding(InputAction::Primary).keyboard.label();
+    hud_text(
+        commands,
+        font,
+        hud_root,
+        "按住左键移动并发射",
+        Vec2::new(236.0, -174.0),
+        16.0,
+        Color::WHITE,
+        (),
+    );
+    hud_text(
+        commands,
+        font,
+        hud_root,
+        &format!("{fire} 发射   右键 / {roll} 翻滚"),
+        Vec2::new(236.0, -197.0),
+        14.0,
+        storybook::HONEY,
+        (),
+    );
 
     commands.insert_resource(SpaceState {
         power: 1,
@@ -61,7 +109,7 @@ fn paint_background(commands: &mut Commands, art: &StoryArt) {
     );
     let mut field = StoryArt::picture(&art.collection.cosmos, size);
     field.rect = Some(Rect::new(0.0, 0.0, 640.0, 720.0));
-    field.color = Color::srgb(0.83, 0.86, 0.93);
+    field.color = Color::srgb(0.57, 0.63, 0.80);
     commands.spawn((
         field,
         Transform::from_translation(center.extend(Z_SPACE_BG)),
@@ -69,30 +117,27 @@ fn paint_background(commands: &mut Commands, art: &StoryArt) {
     ));
 }
 
-fn spawn_starfield(commands: &mut Commands) {
+fn spawn_starfield(commands: &mut Commands, art: &StoryArt) {
     let mut rng = thread_rng();
-    for _ in 0..70 {
-        let x = snap(rng.gen_range(PLAY_LEFT + px(2.0)..PLAY_RIGHT - px(2.0)));
-        let y = snap(rng.gen_range(PLAY_BOTTOM..PLAY_TOP));
-        let layer: u8 = rng.gen_range(0..3);
-        // 尺寸必须是整画布像素：原来的 1.5~2.6 世界单位只有 0.5~0.87 像素，
-        // Msaa::Off 下整片星空直接不可见，战场是纯黑的。
-        let (size, brightness, speed) = match layer {
-            0 => (px(1.0), 0.34, 50.0),
-            1 => (px(1.0), 0.62, 90.0),
-            _ => (px(2.0), 0.92, 140.0),
+    // 背景只有暗蓝细星，不使用与炮弹相同的亮色或轮廓。
+    for i in 0..40 {
+        let x = rng.gen_range(PLAY_LEFT + 3.0..PLAY_RIGHT - 3.0);
+        let y = rng.gen_range(PLAY_BOTTOM..PLAY_TOP);
+        let (size, alpha, speed) = match i % 3 {
+            0 => (1.6, 0.35, 28.0),
+            1 => (2.2, 0.52, 52.0),
+            _ => (3.0, 0.64, 86.0),
         };
-        let mut cmd = rect(
-            commands,
-            Vec2::new(x, y),
-            Vec2::splat(size),
-            Color::srgb(brightness, brightness, brightness * 0.95),
+        commands.spawn((
+            art.collection.form(
+                7,
+                Vec2::new(size, size * 1.7),
+                Color::srgba(0.58, 0.82, 1.0, alpha),
+            ),
+            Transform::from_xyz(x, y, Z_STAR),
+            SpaceStar { speed },
             GameEntity,
-        );
-        cmd.insert(SpaceStar { speed });
-        let mut t = Transform::from_translation(Vec3::new(x, y, Z_STAR));
-        t.scale = Vec3::splat(1.0);
-        cmd.insert(t);
+        ));
     }
 }
 
@@ -124,10 +169,10 @@ fn spawn_hud(commands: &mut Commands, font: &UiFont, art: &StoryArt, root: Entit
     );
 }
 
-pub fn spawn_player_ship(commands: &mut Commands, pos: Vec2) {
+pub fn spawn_player_ship(commands: &mut Commands, art: &StoryArt, pos: Vec2) {
     let parent = commands
         .spawn((
-            CollectionArt::vehicle(6, Vec2::splat(SHIP_PLAYER.size.y + 3.0)),
+            CollectionArt::vehicle(6, SHIP_PLAYER.size),
             Transform::from_translation(pos.extend(Z_PLAYER)),
             GameEntity,
             SpaceShipPlayer {
@@ -143,13 +188,15 @@ pub fn spawn_player_ship(commands: &mut Commands, pos: Vec2) {
             },
         ))
         .id();
-    commands.spawn((
-        Sprite::from_color(Color::srgb(0.35, 0.85, 1.0), Vec2::new(6.0, 11.0)),
-        Transform::from_translation(Vec3::new(0.0, -19.0, -0.05)),
-        SpaceEngineFlame,
-        ChildOf(parent),
-        GameEntity,
-    ));
+    for x in [-6.2, 6.2] {
+        commands.spawn((
+            art.collection
+                .form(7, Vec2::new(8.0, 24.0), Color::srgb(0.16, 0.94, 1.0)),
+            Transform::from_xyz(x, -31.0, -0.05),
+            SpaceEngineFlame,
+            ChildOf(parent),
+        ));
+    }
 }
 
 pub fn spawn_enemy(
@@ -191,29 +238,58 @@ pub fn spawn_enemy(
 
 pub fn spawn_bullet(
     commands: &mut Commands,
+    art: &StoryArt,
     pos: Vec2,
     vel: Vec2,
     from_player: bool,
-    damage: i32,
-    color: Color,
     size: Vec2,
 ) {
-    commands.spawn((
-        Sprite::from_color(color, size),
-        Transform::from_translation(pos.extend(Z_BULLET)),
-        GameEntity,
-        SpaceBullet {
-            vel,
-            from_player,
-            damage,
-        },
-        Collider { size: size * 0.85 },
-    ));
+    // 保持原判定框。己方是顺着速度方向的电蓝光束，敌弹是红边金芯的圆球。
+    let (outer, inner, color, core) = if from_player {
+        (
+            Vec2::new(8.0, 25.0),
+            Vec2::new(3.5, 20.0),
+            Color::srgb(0.04, 0.81, 1.0),
+            Color::WHITE,
+        )
+    } else {
+        (
+            Vec2::splat(15.0),
+            Vec2::splat(8.5),
+            Color::srgb(1.0, 0.13, 0.16),
+            Color::srgb(1.0, 0.92, 0.39),
+        )
+    };
+    let bullet = commands
+        .spawn((
+            art.collection.form(6, outer, color),
+            Transform::from_translation(pos.extend(Z_BULLET))
+                .with_rotation(Quat::from_rotation_z(-vel.x.atan2(vel.y))),
+            GameEntity,
+            SpaceBullet {
+                vel,
+                from_player,
+                damage: 1,
+            },
+            Collider { size: size * 0.85 },
+        ))
+        .id();
+    for (dimensions, tint, z) in [
+        (inner, core, 0.03),
+        (outer + 6.0, color.with_alpha(0.25), -0.03),
+    ] {
+        commands.spawn((
+            art.collection.form(6, dimensions, tint),
+            Transform::from_xyz(0.0, 0.0, z),
+            ChildOf(bullet),
+        ));
+    }
 }
 
-pub fn spawn_muzzle_flash(commands: &mut Commands, pos: Vec2) {
+pub fn spawn_muzzle_flash(commands: &mut Commands, art: &StoryArt, pos: Vec2) {
     commands.spawn((
-        Sprite::from_color(Color::srgb(1.0, 0.95, 0.55), Vec2::new(12.0, 18.0)),
+        art.collection
+            .form(7, Vec2::new(17.0, 24.0), Color::srgb(0.65, 0.99, 1.0)),
         Transform::from_translation(pos.extend(Z_PARTICLE)),
         GameEntity,
         SpaceMuzzleFlash,
@@ -236,7 +312,7 @@ pub fn spawn_powerup(commands: &mut Commands, pos: Vec2) {
     attach_sprite_parts(commands, parent, &POWERUP_P, GameEntity);
 }
 
-pub fn spawn_explosion(commands: &mut Commands, pos: Vec2, big: bool) {
+pub fn spawn_explosion(commands: &mut Commands, art: &StoryArt, pos: Vec2, big: bool) {
     let count = if big { 14 } else { 6 };
     let mut rng = thread_rng();
     let base_color = if big {
@@ -245,7 +321,8 @@ pub fn spawn_explosion(commands: &mut Commands, pos: Vec2, big: bool) {
         Color::srgb(1.0, 0.78, 0.42)
     };
     commands.spawn((
-        Sprite::from_color(base_color, Vec2::splat(if big { 60.0 } else { 28.0 })),
+        art.collection
+            .form(4, Vec2::splat(if big { 84.0 } else { 48.0 }), base_color),
         Transform::from_translation(pos.extend(Z_PARTICLE)),
         GameEntity,
         SpaceExplosionParticle { grows: true },
@@ -261,9 +338,10 @@ pub fn spawn_explosion(commands: &mut Commands, pos: Vec2, big: bool) {
             rng.gen_range(4.0..9.0)
         };
         commands.spawn((
-            Sprite::from_color(
-                Color::srgb(1.0, rng.gen_range(0.55..0.92), rng.gen_range(0.18..0.45)),
+            art.collection.form(
+                7,
                 Vec2::splat(size),
+                Color::srgb(1.0, rng.gen_range(0.55..0.92), rng.gen_range(0.18..0.45)),
             ),
             Transform::from_translation((pos + off).extend(Z_PARTICLE)),
             GameEntity,

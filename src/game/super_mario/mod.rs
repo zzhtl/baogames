@@ -9,6 +9,8 @@ mod setup_actors;
 mod setup_terrain;
 mod systems;
 
+#[cfg(feature = "devtools")]
+pub(super) use components::MarioPlayer;
 pub(super) use resources::{MarioControls, MarioStage};
 pub(super) use setup::setup_stage;
 pub(super) use systems::{
@@ -22,3 +24,6 @@ pub(super) use systems::{
     mario_powerup_update, mario_respawn, mario_sample_input,
     mario_shard_update, mario_shell_kills, mario_time_check,
 };
+
+#[cfg(test)]
+mod tests;

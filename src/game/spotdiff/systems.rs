@@ -22,15 +22,21 @@ pub fn spotdiff_input(
     let dt = time.delta_secs();
     stage.time_left = (stage.time_left - dt).max(0.0);
     stage.message_clock = (stage.message_clock - dt).max(0.0);
+    let clicked = controls
+        .take_click()
+        .and_then(|p| stage.layouts.iter().find_map(|g| g.cell_at(p)));
+    if let Some((col, row)) = clicked {
+        stage.cursor = crate::game::puzzle::grid::GridCursor::new(col, row);
+    }
     stage.cursor.tick(dt);
 
     let (cols, rows) = (stage.cols, stage.rows);
-    if stage.cursor.advance(&mut controls, cols, rows, true) {
+    if clicked.is_none() && stage.cursor.advance(&mut controls, cols, rows, true) {
         sfx.write(PlaySfx(SfxKind::MenuMove));
     }
     controls.take_secondary();
     controls.take_reset();
-    if !controls.take_primary() {
+    if !controls.take_primary() && clicked.is_none() {
         return;
     }
 

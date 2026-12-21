@@ -10,7 +10,7 @@ use bevy::sprite::Anchor;
 
 use super::components::*;
 use super::constants::*;
-use super::geometry::{in_safe_zone, is_border, is_pillar, tile_center};
+use super::geometry::{is_border, tile_center};
 use super::resources::{BMControls, BMStage};
 
 // ========== 关卡建图 ==========
@@ -25,156 +25,99 @@ pub fn setup_stage(
     paint_field(commands, art);
 
     let mut rng = thread_rng();
-    let soft_cells = generate_soft_cells(&mut rng);
-    let hidden_map = decide_hidden_items(&soft_cells, level);
-
-    // 生成硬墙
+    let stage = BMStage::new(level);
+    let mission = stage.mission();
     for c in 0..BM_COLS {
         for r in 0..BM_ROWS {
-            if is_border(c, r) || is_pillar(c, r) {
+            if is_border(c, r) {
                 spawn_hard_wall(commands, art, c, r);
             }
         }
     }
-    // 生成软砖
-    for (c, r) in &soft_cells {
-        let hides = hidden_map
-            .get(&(*c, *r))
-            .copied()
-            .unwrap_or(HiddenItem::Nothing);
-        spawn_soft_wall(commands, art, *c, *r, hides);
-    }
-
-    // 玩家
-    spawn_bm_player(commands, art, 0, P1_SPAWN);
-    spawn_bm_player(commands, art, 1, P2_SPAWN);
-
-    // 敌人：等级越高越多种
-    let enemies = pick_enemies_for_level(level);
-    let mut spawn_cells = enemy_spawn_cells();
-    spawn_cells.shuffle(&mut rng);
-    for (i, kind) in enemies.iter().enumerate() {
-        let (c, r) = spawn_cells[i % spawn_cells.len()];
-        spawn_bm_enemy(commands, art, c, r, *kind);
-    }
-
-    spawn_hud(commands, font, art, hud_root, level);
-
-    commands.insert_resource(BMStage {
-        level,
-        time_left: 200.0,
-        p1_lives: 3,
-        p2_lives: 3,
-        p1_respawn: 0.0,
-        p2_respawn: 0.0,
-        all_enemies_dead_msg_shown: false,
-        status: "炸开软砖，找到出口逃出迷宫！".to_string(),
-    });
-}
-
-fn generate_soft_cells(rng: &mut impl Rng) -> Vec<(i32, i32)> {
-    let mut soft_cells: Vec<(i32, i32)> = Vec::new();
-    for c in 1..BM_COLS - 1 {
-        for r in 1..BM_ROWS - 1 {
-            if is_border(c, r) || is_pillar(c, r) || in_safe_zone(c, r) {
-                continue;
-            }
-            if rng.r#gen::<f32>() < SOFT_WALL_DENSITY {
-                soft_cells.push((c, r));
-            }
-        }
-    }
-    soft_cells.shuffle(rng);
-    soft_cells
-}
-
-fn decide_hidden_items(
-    soft_cells: &[(i32, i32)],
-    level: u8,
-) -> std::collections::HashMap<(i32, i32), HiddenItem> {
-    let mut map = std::collections::HashMap::new();
-    let exit_idx = if !soft_cells.is_empty() {
-        Some(0_usize)
-    } else {
-        None
-    };
-    let powerup_count = (3 + (level / 2) as usize).min(soft_cells.len().saturating_sub(1));
-    let powerup_kinds = pick_powerup_kinds(level, powerup_count);
-
-    if let Some(idx) = exit_idx {
-        map.insert(soft_cells[idx], HiddenItem::Exit);
-    }
-    for (i, kind) in powerup_kinds.iter().enumerate() {
-        let cell = soft_cells[exit_idx.map(|e| e + 1 + i).unwrap_or(i)];
-        map.insert(cell, HiddenItem::Powerup(*kind));
-    }
-    map
-}
-
-fn pick_powerup_kinds(level: u8, count: usize) -> Vec<PowerupKind> {
-    let mut pool = vec![
+    let mut bonus = [
         PowerupKind::Fire,
-        PowerupKind::Fire,
-        PowerupKind::Bomb,
         PowerupKind::Bomb,
         PowerupKind::Speed,
+        PowerupKind::BombPass,
     ];
-    if level >= 2 {
-        pool.push(PowerupKind::BombPass);
+    bonus.shuffle(&mut rng);
+    let rewards = mission
+        .cells()
+        .filter_map(|(pos, tile)| (tile == b'+').then_some(pos))
+        .choose_multiple(&mut rng, bonus.len());
+    for ((c, r), tile) in mission.cells() {
+        match tile {
+            b'#' => {
+                spawn_hard_wall(commands, art, c, r);
+                continue;
+            }
+            b'a' => spawn_bm_enemy(commands, art, c, r, EnemyKind::Balloom),
+            b'o' => spawn_bm_enemy(commands, art, c, r, EnemyKind::Oneal),
+            b'd' => spawn_bm_enemy(commands, art, c, r, EnemyKind::Doll),
+            b'k' => spawn_bm_enemy(commands, art, c, r, EnemyKind::Kondoria),
+            b'1'..=b'3' => spawn_lamp(
+                commands,
+                art,
+                font,
+                tile_center(c, r),
+                (tile - b'0') as usize,
+            ),
+            b'.' => {}
+            _ => {
+                let item = match tile {
+                    b'E' => HiddenItem::Exit,
+                    b'F' => HiddenItem::Powerup(PowerupKind::Fire),
+                    b'B' => HiddenItem::Powerup(PowerupKind::Bomb),
+                    b'R' => HiddenItem::Powerup(PowerupKind::Detonator),
+                    _ => rewards
+                        .iter()
+                        .position(|&cell| cell == (c, r))
+                        .map(|i| HiddenItem::Powerup(bonus[i]))
+                        .unwrap_or(HiddenItem::Nothing),
+                };
+                spawn_soft_wall(commands, art, c, r, item);
+            }
+        }
+        commands.spawn((
+            art.collection
+                .form(4, Vec2::splat(BM_TILE), storybook::HONEY),
+            Transform::from_translation(tile_center(c, r).extend(Z_TILE + 0.25)),
+            Visibility::Hidden,
+            BlastWarning,
+            BMTilePos { col: c, row: r },
+            GameEntity,
+        ));
     }
-    if level >= 3 {
-        pool.push(PowerupKind::Detonator);
-    }
-    let mut rng = thread_rng();
-    pool.shuffle(&mut rng);
-    pool.truncate(count);
-    pool
+    spawn_bm_player(commands, art, 0, P1_SPAWN);
+    spawn_hud(commands, font, art, hud_root);
+    commands.insert_resource(stage);
 }
 
-fn pick_enemies_for_level(level: u8) -> Vec<EnemyKind> {
-    let lvl = level.max(1) as usize;
-    let mut list = Vec::new();
-    let balloom = (3 + lvl).min(7);
-    for _ in 0..balloom {
-        list.push(EnemyKind::Balloom);
-    }
-    if level >= 2 {
-        for _ in 0..(1 + lvl / 2).min(4) {
-            list.push(EnemyKind::Oneal);
-        }
-    }
-    if level >= 4 {
-        for _ in 0..((lvl / 3).min(3)) {
-            list.push(EnemyKind::Doll);
-        }
-    }
-    if level >= 6 {
-        for _ in 0..((lvl / 4).min(2)) {
-            list.push(EnemyKind::Kondoria);
-        }
-    }
-    list
-}
-
-fn enemy_spawn_cells() -> Vec<(i32, i32)> {
-    let mut cells = Vec::new();
-    let candidates = [
-        (13, 1),
-        (13, 9),
-        (13, 5),
-        (7, 5),
-        (9, 1),
-        (9, 9),
-        (5, 5),
-        (11, 3),
-        (11, 7),
-    ];
-    for (c, r) in candidates {
-        if !is_border(c, r) && !is_pillar(c, r) {
-            cells.push((c, r));
-        }
-    }
-    cells
+fn spawn_lamp(commands: &mut Commands, art: &StoryArt, font: &UiFont, pos: Vec2, number: usize) {
+    let lamp = commands
+        .spawn((
+            art.collection.form(6, Vec2::splat(34.), storybook::HONEY),
+            Transform::from_translation(pos.extend(Z_ITEM)),
+            GameEntity,
+            Lamp(number),
+        ))
+        .id();
+    commands.spawn((
+        art.collection.form(6, Vec2::splat(37.), storybook::INK),
+        Transform::from_xyz(0., 0., -0.05),
+        ChildOf(lamp),
+        GameEntity,
+    ));
+    text(
+        commands,
+        font,
+        &number.to_string(),
+        Vec2::ZERO,
+        19.,
+        storybook::INK,
+        GameEntity,
+    )
+    .insert((ChildOf(lamp), Transform::from_xyz(0., 0., 0.1)));
 }
 
 // ========== 绘制 / 实体生成 ==========
@@ -217,21 +160,34 @@ fn spawn_hard_wall(commands: &mut Commands, art: &StoryArt, col: i32, row: i32) 
 fn spawn_soft_wall(commands: &mut Commands, art: &StoryArt, col: i32, row: i32, hides: HiddenItem) {
     let mut tile = art.tile(TileArt::Brick, BM_TILE - 0.6);
     tile.flip_x = (col + row) % 2 == 0;
+    let wall = commands
+        .spawn((
+            tile,
+            Transform::from_translation(tile_center(col, row).extend(Z_TILE)),
+            BMSoftWall { hides },
+            BMTilePos { col, row },
+            Collider {
+                size: Vec2::splat(BM_TILE - 2.0),
+            },
+            GameEntity,
+        ))
+        .id();
+    let icon = match hides {
+        HiddenItem::Exit => art.tile(TileArt::ClosedGate, 28.),
+        HiddenItem::Powerup(_) => art.tile(TileArt::Parcel, 19.),
+        HiddenItem::Nothing => return,
+    };
     commands.spawn((
-        tile,
-        Transform::from_translation(tile_center(col, row).extend(Z_TILE)),
-        BMSoftWall { hides },
-        BMTilePos { col, row },
-        Collider {
-            size: Vec2::splat(BM_TILE - 2.0),
-        },
+        icon,
+        Transform::from_xyz(0., 0., 0.1),
+        ChildOf(wall),
         GameEntity,
     ));
 }
 pub fn spawn_bm_player(commands: &mut Commands, art: &StoryArt, id: usize, spawn: (i32, i32)) {
     let form = if id == 0 { Arcade::Blue } else { Arcade::Red };
     commands.spawn((
-        art.arcade(form, BM_PLAYER_SIZE + 5.0),
+        art.arcade(form, BM_PLAYER_SIZE + 10.0),
         Transform::from_translation(tile_center(spawn.0, spawn.1).extend(Z_ACTOR)),
         BMPlayer::new(id),
         Collider {
@@ -250,7 +206,7 @@ fn spawn_bm_enemy(commands: &mut Commands, art: &StoryArt, col: i32, row: i32, k
     let mut rng = thread_rng();
     let dir = *Dir4::all().choose(&mut rng).expect("四向移动含有方向");
     commands.spawn((
-        art.arcade(form, BM_ENEMY_SIZE + 3.0),
+        art.arcade(form, BM_ENEMY_SIZE + 8.0),
         Transform::from_translation(tile_center(col, row).extend(Z_ACTOR - 0.05)),
         BMEnemy {
             kind,
@@ -329,7 +285,7 @@ pub fn spawn_bm_powerup(
         .spawn((
             art.rounded(Vec2::splat(BM_TILE - 8.0), bg),
             Transform::from_translation(pos.extend(Z_ITEM)),
-            BMPowerup { kind },
+            BMPowerup { kind, fresh: true },
             BMTilePos { col, row },
             Collider {
                 size: Vec2::splat(BM_TILE - 8.0),
@@ -372,7 +328,20 @@ pub fn spawn_bm_exit(commands: &mut Commands, art: &StoryArt, col: i32, row: i32
     ));
 }
 
-fn spawn_hud(commands: &mut Commands, font: &UiFont, art: &StoryArt, root: Entity, level: u8) {
+fn spawn_hud(commands: &mut Commands, font: &UiFont, art: &StoryArt, root: Entity) {
+    let remote = crate::game::pointer::button(
+        commands,
+        art,
+        font,
+        root,
+        Vec2::new(65.0, 234.0),
+        98.0,
+        "遥控引爆",
+        crate::common::settings::InputAction::Secondary,
+    );
+    commands
+        .entity(remote)
+        .insert((RemoteButton, Visibility::Hidden));
     art.map_hud(
         commands,
         font,
@@ -392,13 +361,35 @@ fn spawn_hud(commands: &mut Commands, font: &UiFont, art: &StoryArt, root: Entit
         );
         commands.entity(card).insert(ChildOf(root));
     }
+    let join = crate::game::pointer::button(
+        commands,
+        art,
+        font,
+        root,
+        Vec2::new(x, -154.),
+        108.,
+        "伙伴加入",
+        crate::common::settings::InputAction::Primary,
+    );
+    commands.entity(join).insert(JoinButton);
     hud_text_anchored(
         commands,
         font,
         root,
-        &format!("第 {level} 关"),
-        Vec2::new(x, 154.0),
-        23.0,
+        "",
+        Vec2::new(x, 131.),
+        16.,
+        storybook::PINE,
+        Anchor::CENTER,
+        BMHud::Lamps,
+    );
+    hud_text_anchored(
+        commands,
+        font,
+        root,
+        "",
+        Vec2::new(x, 164.0),
+        16.0,
         storybook::INK,
         Anchor::CENTER,
         BMHud::Stage,
@@ -408,7 +399,7 @@ fn spawn_hud(commands: &mut Commands, font: &UiFont, art: &StoryArt, root: Entit
         font,
         root,
         "",
-        Vec2::new(x, 110.0),
+        Vec2::new(x, 99.0),
         17.0,
         storybook::PINE,
         Anchor::CENTER,
@@ -437,7 +428,7 @@ fn spawn_hud(commands: &mut Commands, font: &UiFont, art: &StoryArt, root: Entit
             15.0,
             storybook::MUTED,
             Anchor::CENTER_LEFT,
-            (),
+            BMHud::Mode(i),
         );
         hud_text_anchored(
             commands,
