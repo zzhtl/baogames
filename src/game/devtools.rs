@@ -772,11 +772,11 @@ fn script_for(scene: &str) -> Option<Script> {
             let mut s = Script::default().goto_menu();
             s.0.push(Step::SetDisplay(DisplayMode::Widescreen16x9));
             s = s
-                .enter(GameKind::Kart, 10)
+                .enter(GameKind::Kart, 20)
                 .wait(8)
                 .tap(InputAction::Primary)
                 .wait(36)
-                .click_world(257., -237.)
+                .click_world(301., -237.)
                 .wait(45)
                 .tap(InputAction::Reset)
                 .wait(5)
@@ -828,7 +828,7 @@ fn script_for(scene: &str) -> Option<Script> {
             .click_world(-165., -140.)
             .wait(18)
             .shot("game_runner"),
-        "game_kart" => {
+        "game_kart" | "collection_kart_frost" => {
             let mut s = Script::default()
                 .goto_menu()
                 .enter(GameKind::Kart, 1)
@@ -840,11 +840,23 @@ fn script_for(scene: &str) -> Option<Script> {
                 Step::Press(InputAction::Primary),
                 Step::Wait(15),
             ]);
-            s = s.shot("game_kart");
+            s = if scene == "game_kart" {
+                s.shot("game_kart")
+            } else {
+                s.wait(21)
+            };
             s.0.extend([
                 Step::Release(InputAction::Right),
                 Step::Release(InputAction::Primary),
             ]);
+            if scene == "collection_kart_frost" {
+                // 第一弯沿中线吃到雪花，点道具后应看到对手和计时提示同时变化。
+                s = s
+                    .wait(29)
+                    .click_world(212., -237.)
+                    .wait(10)
+                    .shot("collection_kart_frost");
+            }
             s
         }
         "menu_classic_page2" => {
@@ -1162,6 +1174,7 @@ const ALL_SCENES: &[&str] = &[
     "collection_intro",
     "collection_runner_jump",
     "collection_kart_wide",
+    "collection_kart_frost",
 ];
 
 #[derive(Resource)]

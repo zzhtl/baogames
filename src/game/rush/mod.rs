@@ -2,6 +2,7 @@
 mod kart;
 mod road;
 mod runner;
+mod track;
 mod view;
 
 use super::model::{GameKind, GameSession, SaveData};
@@ -18,6 +19,15 @@ fn approach(value: f32, target: f32, delta: f32) -> f32 {
     value + (target - value).clamp(-delta, delta)
 }
 
+fn tick_effect<T>(effect: &mut Option<(T, f32)>, dt: f32) {
+    if let Some((_, time)) = effect {
+        *time -= dt;
+        if *time <= 0. {
+            *effect = None;
+        }
+    }
+}
+
 #[derive(Default, Clone, Copy)]
 struct Controls {
     lane: Option<i8>,
@@ -25,6 +35,7 @@ struct Controls {
     steer: f32,
     primary: bool,
     secondary: bool,
+    use_item: bool,
     drift: bool,
     brake: bool,
 }
@@ -106,7 +117,9 @@ pub(super) fn sample(
             }
             controls.drift = actions.pressed(PlayerSlot::One, Primary) || pointer.right_held;
             controls.brake = actions.pressed(PlayerSlot::One, Down);
-            controls.secondary |= just(Secondary) || just(Up);
+            controls.use_item |= just(Up) && k.held.is_some();
+            controls.secondary |=
+                just(Secondary) || (just(Up) && k.held.is_none() && pointer.action != Some(Up));
         }
     }
 }
@@ -190,7 +203,7 @@ mod tests {
     #[test]
     fn finishing_updates_only_the_active_game_and_unlocks_only_on_wins() {
         for kind in [GameKind::Runner, GameKind::Kart] {
-            for (level, won) in [(1, false), (1, true), (10, true)] {
+            for (level, won) in [(1, false), (1, true), (10, true), (19, true), (20, true)] {
                 let mut save = SaveData::default();
                 let index = kind.index();
                 save.unlocked_levels[index] = level;
@@ -229,7 +242,7 @@ mod tests {
                 assert_eq!(game.won, won);
                 assert_eq!(save.high_scores[index], game.score);
                 assert_eq!(save.high_scores.iter().sum::<u32>(), game.score);
-                assert_eq!(save.unlocked_levels[index], (level + u8::from(won)).min(10));
+                assert_eq!(save.unlocked_levels[index], (level + u8::from(won)).min(20));
             }
         }
     }

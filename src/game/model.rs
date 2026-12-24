@@ -476,14 +476,15 @@ impl GameKind {
             GameKind::FishFocus => "别被鱼群带跑，找出金圈小鱼的方向",
             GameKind::FruitSort => "把相同的宝贝装满一篮，试试借用空篮",
             GameKind::Shadows => "看看叠在一起的影子，找出藏着的图案",
-            GameKind::Runner => "换道躲石头，跳过木头，滑过横杆，跑到终点",
-            GameKind::Kart => "和三辆小车比赛，弯道漂移攒加速，冲过终点",
+            GameKind::Runner => "跟着星星跑，捡风车吸星，借蝴蝶飞过障碍",
+            GameKind::Kart => "漂移过弯，避开落石，用道具超越对手",
         }
     }
 
     pub(super) const fn max_level(self) -> u8 {
         match self {
             GameKind::SuperMario => 4,
+            GameKind::Runner | GameKind::Kart => 20,
             Self::Xiangqi
             | Self::Go
             | Self::Junqi
@@ -852,6 +853,26 @@ mod save_tests {
         assert_eq!(decoded.settings.display_mode, DisplayMode::Widescreen16x9);
         assert_eq!(decoded.settings.gameplay_profile, GameplayProfile::Assist);
         assert_eq!(decoded.age_tier, AgeTier::Senior);
+    }
+
+    #[test]
+    fn rush_levels_above_ten_survive_a_save_and_reload() {
+        let mut data = SaveData::default();
+        for kind in [GameKind::Runner, GameKind::Kart] {
+            data.unlocked_levels[kind.index()] = 20;
+            data.selected_levels[kind.index()] = 19;
+        }
+        let bytes = bincode::serialize(&SaveEnvelope {
+            magic: SAVE_MAGIC,
+            version: SAVE_VERSION,
+            data,
+        })
+        .unwrap();
+        let loaded = SaveData::decode(&bytes).unwrap();
+        for kind in [GameKind::Runner, GameKind::Kart] {
+            assert_eq!(loaded.unlocked_levels[kind.index()], 20);
+            assert_eq!(loaded.selected_levels[kind.index()], 19);
+        }
     }
 
     #[test]

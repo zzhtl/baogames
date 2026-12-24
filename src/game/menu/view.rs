@@ -436,8 +436,13 @@ fn build_library(view: &mut View, save: &SaveData, selected: GameKind, ui: &Menu
                 } else {
                     Color::srgb(0.83, 0.79, 0.65)
                 };
+                let y = if kind.max_level() > 10 {
+                    45.0 + 12.0 * f32::from(index / 10)
+                } else {
+                    51.0
+                };
                 view.rounded(
-                    pos + Vec2::new(225.0 + 12.0 * f32::from(index), 51.0),
+                    pos + Vec2::new(225.0 + 12.0 * f32::from(index % 10), y),
                     Vec2::splat(9.0),
                     color,
                     3.0,
@@ -633,7 +638,7 @@ fn stage_options(view: &mut View, save: &SaveData, selected: GameKind, ui: &Menu
             GameKind::MemoryMatch => "点两张牌，找出一样的图案",
             GameKind::Sokoban => "点身边的格子走一步，点箱子推一下",
             GameKind::Runner => "点跑道换道，点跳跃或滑行躲障碍",
-            GameKind::Kart => "按住左键转向，右键漂移，点加速冲刺",
+            GameKind::Kart => "左键转向，右键漂移，点道具或加速",
             _ => "通关后自动解锁下一关",
         };
         view.label(tip, 848.0, 494.0, 17.0, storybook::PINE);
