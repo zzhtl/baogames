@@ -95,6 +95,16 @@ pub fn spawn_bowser(commands: &mut Commands, pos: Vec2) {
             GameEntity,
         ))
         .id();
+    for i in 0..BOWSER_HP {
+        let x = (i as f32 - (BOWSER_HP - 1) as f32 * 0.5) * 11.0;
+        commands.spawn((
+            Sprite::from_color(COLOR_FIREBALL_EDGE, Vec2::new(9.0, 4.0)),
+            Transform::from_xyz(x, 34.0, 0.1),
+            BossHealthPoint(i),
+            ChildOf(entity),
+            GameEntity,
+        ));
+    }
     let parts: [(f32, f32, f32, f32, Color); 18] = [
         (0.0, -4.0, 50.0, 32.0, COLOR_BOWSER_BODY),
         (0.0, 4.0, 50.0, 4.0, COLOR_BOWSER_DARK),
@@ -229,28 +239,6 @@ fn star_parts() -> Vec<(f32, f32, f32, f32, Color)> {
         (-3.0, 1.0, 2.0, 3.0, COLOR_M_BLACK),
         (3.0, 1.0, 2.0, 3.0, COLOR_M_BLACK),
     ]
-}
-
-pub fn spawn_fireball(commands: &mut Commands, pos: Vec2, dir: f32) {
-    let size = FIREBALL_SIZE;
-    let entity = commands
-        .spawn((
-            Sprite::from_color(COLOR_FIREBALL_EDGE, Vec2::splat(size)),
-            Transform::from_translation(Vec3::new(pos.x, pos.y, Z_FIREBALL)),
-            Fireball {
-                vel: Vec2::new(FIREBALL_SPEED * dir, -120.0),
-                life: FIREBALL_LIFE,
-            },
-            GameEntity,
-        ))
-        .id();
-    commands
-        .spawn((
-            Sprite::from_color(COLOR_FIREBALL_CORE, Vec2::splat(size * 0.5)),
-            Transform::from_translation(Vec3::new(0.0, 0.0, 0.05)),
-            GameEntity,
-        ))
-        .insert(ChildOf(entity));
 }
 
 pub fn spawn_brick_shards(commands: &mut Commands, center: Vec2) {

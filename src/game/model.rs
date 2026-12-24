@@ -441,7 +441,7 @@ impl GameKind {
             GameKind::Tank => "保护基地，击败所有小坦克",
             GameKind::BombMaze => "炸砖开路，点亮灯台，打开拱门",
             GameKind::SpaceShooter => "驾驶战机击落敌机，挑战关底 BOSS",
-            GameKind::SuperMario => "跳过沟壑，踩小怪、吃蘑菇，跑到终点！",
+            GameKind::SuperMario => "丢橡果，扔龟壳，吃花连发火球！",
             GameKind::Contra => "8 方向射击，吃道具，击破要塞 BOSS",
             GameKind::BubbleBobble => "瞄准三连同色，清空所有泡泡！",
             GameKind::MemoryMatch => "记住图案的位置，把所有卡片配成对！",

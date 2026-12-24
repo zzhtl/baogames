@@ -1,21 +1,45 @@
 use bevy::prelude::*;
+use bevy::sprite::Text2dShadow;
 
 use crate::common::audio::{PlaySfx, SfxKind};
-use crate::game::model::GameSession;
+use crate::common::render::{UiFont, pixel_font};
+use crate::game::model::{GameEntity, GameSession};
+use crate::game::storybook;
 
 use super::super::components::*;
 use super::super::constants::*;
 use super::super::geometry::aabb_overlap;
+use super::super::resources::MarioControls;
 use super::super::setup_actors::build_player_visual;
+
+impl Koopa {
+    pub(super) fn retract(&mut self, tr: &mut Transform) {
+        if self.state == KoopaState::Walking {
+            tr.translation.y -= (KOOPA_H - SHELL_H) * 0.5;
+        }
+        self.state = KoopaState::Shell;
+        self.state_t = 5.0;
+        self.vel.x = 0.0;
+    }
+
+    fn size(&self) -> Vec2 {
+        if self.state == KoopaState::Walking {
+            Vec2::new(KOOPA_W, KOOPA_H)
+        } else {
+            Vec2::new(SHELL_W, SHELL_H)
+        }
+    }
+}
 
 pub fn mario_koopa_ai(
     time: Res<Time>,
     session: Res<GameSession>,
     mut commands: Commands,
+    player: Single<&Transform, With<MarioPlayer>>,
     mut q_koopa: Query<(Entity, &mut Koopa, &mut Transform, &mut Sprite), Without<MarioPlayer>>,
     solid_q: Query<(&Transform, &Solid), (Without<MarioPlayer>, Without<Koopa>)>,
 ) {
-    if session.paused {
+    if session.paused || session.finished {
         return;
     }
     let dt = time.delta_secs().min(0.033);
@@ -24,19 +48,19 @@ pub fn mario_koopa_ai(
             commands.entity(e).despawn();
             continue;
         }
-        let size = match k.state {
-            KoopaState::Walking => Vec2::new(KOOPA_W, KOOPA_H),
-            _ => Vec2::new(SHELL_W, SHELL_H),
-        };
-        if matches!(k.state, KoopaState::Shell) {
-            k.state_t -= dt;
-            if k.state_t <= 0.0 {
-                k.state = KoopaState::Walking;
-                k.vel.x = -KOOPA_SPEED;
-                // 龟壳 30 高 → 走路 48 高，中心不动的话脚底会下沉 9 单位埋进地面
-                tr.translation.y += (KOOPA_H - SHELL_H) * 0.5;
-            }
+        if k.state == KoopaState::Carried
+            || (k.state == KoopaState::Walking
+                && (tr.translation.x - player.translation.x).abs() > ENEMY_WAKE_DISTANCE)
+        {
+            continue;
         }
+        k.state_t = (k.state_t - dt).max(0.0);
+        if k.state == KoopaState::Shell && k.state_t == 0.0 {
+            k.state = KoopaState::Walking;
+            k.vel.x = -KOOPA_SPEED;
+            tr.translation.y += (KOOPA_H - SHELL_H) * 0.5;
+        }
+        let size = k.size();
 
         k.vel.y -= GRAVITY * dt;
         k.vel.y = k.vel.y.max(-FALL_MAX);
@@ -167,7 +191,8 @@ pub fn mario_player_vs_koopa(
     mut commands: Commands,
     mut session: ResMut<GameSession>,
     mut player_q: Query<(Entity, &mut MarioPlayer, &Transform), Without<Koopa>>,
-    mut koopa_q: Query<(&mut Koopa, &Transform), Without<MarioPlayer>>,
+    mut koopa_q: Query<(&mut Koopa, &mut Transform), Without<MarioPlayer>>,
+    mut controls: ResMut<MarioControls>,
     mut sfx: MessageWriter<PlaySfx>,
 ) {
     if session.paused || session.finished {
@@ -182,52 +207,43 @@ pub fn mario_player_vs_koopa(
     let p_pos = ptr.translation.truncate();
     let p_size = player.state.size();
     let star = player.invincible > 5.0;
-    for (mut k, ktr) in &mut koopa_q {
-        if k.dead {
+    let mut carrying = koopa_q.iter().any(|(k, _)| k.state == KoopaState::Carried);
+    for (mut k, mut ktr) in &mut koopa_q {
+        if k.dead
+            || k.state == KoopaState::Carried
+            || (matches!(k.state, KoopaState::SlidingShell { .. }) && k.state_t > 0.0)
+        {
             continue;
         }
         let k_pos = ktr.translation.truncate();
-        let k_size = match k.state {
-            KoopaState::Walking => Vec2::new(KOOPA_W, KOOPA_H),
-            _ => Vec2::new(SHELL_W, SHELL_H),
-        };
-        if !aabb_overlap(p_pos, p_size, k_pos, k_size) {
+        if !aabb_overlap(p_pos, p_size, k_pos, k.size()) {
             continue;
         }
         let p_foot = p_pos.y - p_size.y * 0.5;
         let stomping = p_foot > k_pos.y - 4.0 && player.vel.y <= 30.0;
-        if star {
+        if star && k.state != KoopaState::Shell {
             k.dead = true;
             session.score = session.score.saturating_add(200);
             continue;
         }
         match k.state {
-            KoopaState::Walking => {
+            KoopaState::Shell if !carrying => {
+                k.state = KoopaState::Carried;
+                k.vel = Vec2::ZERO;
+                carrying = true;
+                controls.fire_buffer_ticks = 0;
+                sfx.write(PlaySfx(SfxKind::Powerup));
+            }
+            KoopaState::Shell | KoopaState::Carried => {}
+            KoopaState::Walking | KoopaState::SlidingShell { .. } => {
                 if stomping {
-                    k.state = KoopaState::Shell;
-                    k.state_t = 5.0;
-                    k.vel.x = 0.0;
+                    if k.state == KoopaState::Walking {
+                        session.score = session.score.saturating_add(100);
+                    }
+                    k.retract(&mut ktr);
                     player.vel.y = STOMP_BOUNCE;
-                    session.score = session.score.saturating_add(100);
                     sfx.write(PlaySfx(SfxKind::Stomp));
-                } else if player.invincible <= 0.0 && player.transform_t <= 0.0 {
-                    apply_player_damage(&mut commands, player_e, &mut player, &mut session);
-                }
-            }
-            KoopaState::Shell => {
-                let dir = if p_pos.x < k_pos.x { 1.0 } else { -1.0 };
-                k.state = KoopaState::SlidingShell;
-                k.vel.x = SHELL_SPEED * dir;
-                player.vel.y = STOMP_BOUNCE * 0.5;
-                session.score = session.score.saturating_add(400);
-            }
-            KoopaState::SlidingShell => {
-                if stomping {
-                    k.state = KoopaState::Shell;
-                    k.state_t = 5.0;
-                    k.vel.x = 0.0;
-                    player.vel.y = STOMP_BOUNCE;
-                } else if player.invincible <= 0.0 && player.transform_t <= 0.0 {
+                } else {
                     apply_player_damage(&mut commands, player_e, &mut player, &mut session);
                 }
             }
@@ -236,35 +252,68 @@ pub fn mario_player_vs_koopa(
 }
 
 pub fn mario_shell_kills(
+    mut commands: Commands,
     mut session: ResMut<GameSession>,
-    koopa_q: Query<(&Koopa, &Transform)>,
-    mut goomba_q: Query<(&mut Goomba, &Transform), Without<Koopa>>,
+    mut koopa_q: Query<(Entity, &mut Koopa, &Transform)>,
+    mut goomba_q: Query<(&mut Goomba, &Transform)>,
+    font: Res<UiFont>,
+    mut sfx: MessageWriter<PlaySfx>,
 ) {
-    if session.paused {
+    if session.paused || session.finished {
         return;
     }
-    let mut shells: Vec<Vec2> = Vec::new();
-    for (k, tr) in &koopa_q {
-        if matches!(k.state, KoopaState::SlidingShell) && !k.dead {
-            shells.push(tr.translation.truncate());
-        }
-    }
-    if shells.is_empty() {
-        return;
-    }
-    let shell_size = Vec2::new(SHELL_W, SHELL_H);
-    for (mut g, gtr) in &mut goomba_q {
-        if g.dead || g.squashed > 0.0 {
-            continue;
-        }
-        let gp = gtr.translation.truncate();
-        for sp in &shells {
-            if aabb_overlap(*sp, shell_size, gp, Vec2::new(GOOMBA_W, GOOMBA_H)) {
+    let shells: Vec<_> = koopa_q
+        .iter()
+        .filter_map(|(e, k, tr)| match k.state {
+            KoopaState::SlidingShell { hits } if !k.dead => {
+                Some((e, tr.translation.truncate(), hits))
+            }
+            _ => None,
+        })
+        .collect();
+    for (shell, pos, mut hits) in shells {
+        let size = Vec2::new(SHELL_W, SHELL_H);
+        let mut award = |at: Vec2| {
+            hits = (hits + 1).min(5);
+            let points = 200 * u32::from(hits);
+            session.score = session.score.saturating_add(points);
+            sfx.write(PlaySfx(SfxKind::Hit));
+            commands.spawn((
+                Text2d::new(format!("+{points}")),
+                pixel_font(&font, 19.0),
+                TextColor(storybook::CREAM),
+                Text2dShadow {
+                    color: storybook::INK,
+                    offset: Vec2::new(1.5, -1.5),
+                },
+                Transform::from_translation((at + Vec2::Y * 28.0).extend(Z_COIN)),
+                CoinPopup {
+                    timer: 0.65,
+                    vy: 220.0,
+                },
+                GameEntity,
+            ));
+        };
+        for (mut g, tr) in &mut goomba_q {
+            let at = tr.translation.truncate();
+            if !g.dead
+                && g.squashed <= 0.0
+                && aabb_overlap(pos, size, at, Vec2::new(GOOMBA_W, GOOMBA_H))
+            {
                 g.squashed = GOOMBA_SQUASH_TIME;
                 g.vel.x = 0.0;
-                session.score = session.score.saturating_add(200);
-                break;
+                award(at);
             }
+        }
+        for (_, mut k, tr) in &mut koopa_q {
+            let at = tr.translation.truncate();
+            if !k.dead && k.state == KoopaState::Walking && aabb_overlap(pos, size, at, k.size()) {
+                k.dead = true;
+                award(at);
+            }
+        }
+        if let Ok((_, mut k, _)) = koopa_q.get_mut(shell) {
+            k.state = KoopaState::SlidingShell { hits };
         }
     }
 }

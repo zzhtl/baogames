@@ -632,7 +632,7 @@ fn stage_options(view: &mut View, save: &SaveData, selected: GameKind, ui: &Menu
             GameKind::Tank => "按住左键，坦克朝鼠标移动并开火",
             GameKind::BombMaze => "点地面走，点自己放弹，躲开预警圈",
             GameKind::SpaceShooter => "按住左键飞行并射击，右键翻滚",
-            GameKind::SuperMario => "按住左键走，右键跳，按久一点跳得高",
+            GameKind::SuperMario => "左键投掷，按住走，右键长按跳更高",
             GameKind::Contra => "按住左键移动并开火，右键跳跃",
             GameKind::BubbleBobble => "左键发射，点右侧下一颗或右键换球",
             GameKind::MemoryMatch => "点两张牌，找出一样的图案",

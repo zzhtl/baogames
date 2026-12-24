@@ -16,6 +16,7 @@ pub struct MarioStage {
 pub struct MarioControls {
     pub horizontal: f32,
     pub run_held: bool,
+    pub fire_held: bool,
     pub jump_held: bool,
     pub jump_buffer_ticks: u8,
     pub fire_buffer_ticks: u8,
@@ -31,6 +32,7 @@ impl MarioControls {
     pub fn clear_for_inactive_session(&mut self) {
         self.horizontal = 0.0;
         self.run_held = false;
+        self.fire_held = false;
         self.jump_held = false;
         self.jump_buffer_ticks = 0;
         self.fire_buffer_ticks = 0;

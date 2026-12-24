@@ -1,12 +1,14 @@
 use super::components::*;
 use super::constants::*;
 use super::geometry::tile_center;
-use super::setup_actors::spawn_player;
+use super::setup_actors::{spawn_koopa, spawn_player, spawn_powerup};
 use super::*;
 use crate::common::audio::PlaySfx;
+use crate::common::input::ActionInputPlugin;
 use crate::common::pixel_canvas::{InGameCamera, PixelCanvasConfig};
 use crate::common::settings::{DisplayMode, GameplayProfile};
 use crate::game::model::{GameKind, GameSession, SaveData};
+use crate::game::pointer::GamePointer;
 use bevy::prelude::*;
 use std::time::Duration;
 
@@ -44,6 +46,116 @@ fn game(spawn: Vec2) -> (App, Entity) {
         .single(world)
         .unwrap();
     (app, player)
+}
+
+fn throwing_game() -> (App, Entity) {
+    let (mut app, player) = game(Vec2::ZERO);
+    app.init_resource::<Assets<Image>>()
+        .init_resource::<crate::game::storybook::StoryArt>()
+        .add_plugins(ActionInputPlugin)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<GamePointer>()
+        .add_systems(
+            Update,
+            (
+                mario_sample_input,
+                mario_player_input,
+                mario_player_vs_koopa,
+                mario_throw,
+            )
+                .chain(),
+        );
+    app.world_mut().spawn((InGameCamera, Transform::default()));
+    (app, player)
+}
+
+#[test]
+fn first_press_throws_without_a_powerup() {
+    let (mut app, _) = throwing_game();
+    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keys.press(KeyCode::KeyJ);
+    keys.press(KeyCode::KeyA);
+    app.update();
+    let world = app.world_mut();
+    let shot = world
+        .query::<&Projectile>()
+        .single(world)
+        .expect("开局即可投掷");
+    assert_eq!(shot.kind, ProjectileKind::Acorn);
+    assert!(shot.vel.x < 0.0);
+}
+
+#[test]
+fn holding_primary_repeats_fire_but_stops_on_release() {
+    let (mut app, player) = throwing_game();
+    app.world_mut()
+        .get_mut::<MarioPlayer>(player)
+        .unwrap()
+        .state = PowerState::Fire;
+    let mut mouse = app.world_mut().resource_mut::<GamePointer>();
+    mouse.click = Some(Vec2::X * 100.0);
+    mouse.held = mouse.click;
+    app.update();
+    app.world_mut().resource_mut::<GamePointer>().click = None;
+    for _ in 0..30 {
+        app.update();
+    }
+    let world = app.world_mut();
+    let count = world.query::<&Projectile>().iter(world).count();
+    assert!(
+        world
+            .query::<&Projectile>()
+            .iter(world)
+            .all(|p| p.kind == ProjectileKind::Fire)
+    );
+    assert!((2..=3).contains(&count), "半秒发出 {count} 颗火球");
+    world.resource_mut::<GamePointer>().held = None;
+    for _ in 0..30 {
+        app.update();
+    }
+    let world = app.world_mut();
+    assert_eq!(world.query::<&Projectile>().iter(world).count(), count);
+}
+
+#[test]
+fn a_flower_gives_fire_even_when_small() {
+    let (mut app, player) = game(Vec2::ZERO);
+    app.add_systems(Update, mario_player_vs_powerup);
+    let world = app.world_mut();
+    spawn_powerup(&mut world.commands(), Vec2::ZERO, PowerUpKind::FireFlower);
+    world.flush();
+    app.update();
+    assert_eq!(
+        app.world().get::<MarioPlayer>(player).unwrap().state,
+        PowerState::Fire
+    );
+}
+
+#[test]
+fn touching_a_shell_keeps_it_until_the_next_press() {
+    let (mut app, _) = throwing_game();
+    let world = app.world_mut();
+    spawn_koopa(&mut world.commands(), Vec2::X * 20.0, KoopaKind::Red);
+    world.flush();
+    let mut k = world.query::<&mut Koopa>().single_mut(world).unwrap();
+    k.state = KoopaState::Shell;
+    k.vel = Vec2::ZERO;
+    app.update();
+    let world = app.world_mut();
+    assert_eq!(
+        world.query::<&Koopa>().single(world).unwrap().state,
+        KoopaState::Carried
+    );
+    world
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyJ);
+    app.update();
+    let world = app.world_mut();
+    assert_eq!(
+        world.query::<&Koopa>().single(world).unwrap().vel.x,
+        SHELL_SPEED
+    );
+    assert_eq!(world.query::<&Projectile>().iter(world).count(), 0);
 }
 
 #[test]
@@ -249,4 +361,230 @@ fn descending_lift_keeps_player_grounded_and_ready_to_jump() {
         .jump_buffer_ticks = 1;
     app.update();
     assert!(app.world().get::<MarioPlayer>(player).unwrap().vel.y > 0.0);
+}
+
+#[test]
+fn distant_enemies_wait_for_the_player() {
+    let (mut app, _) = game(tile_center(1, 1));
+    app.add_systems(
+        Update,
+        (mario_goomba_ai, mario_koopa_ai, mario_bowser_ai).chain(),
+    );
+    let world = app.world_mut();
+    let far = tile_center(100, 1);
+    setup_actors::spawn_goomba(&mut world.commands(), far);
+    spawn_koopa(&mut world.commands(), far, KoopaKind::Green);
+    setup_actors::spawn_bowser(&mut world.commands(), far);
+    world.flush();
+    app.update();
+    let world = app.world_mut();
+    for tr in world
+        .query_filtered::<&Transform, Or<(With<Goomba>, With<Koopa>, With<Bowser>)>>()
+        .iter(world)
+    {
+        assert_eq!(tr.translation.truncate(), far);
+    }
+}
+
+#[test]
+fn boss_can_only_award_the_defeat_bonus_once() {
+    let (mut app, _) = game(Vec2::ZERO);
+    app.add_systems(Update, mario_projectile_vs_bowser);
+    let world = app.world_mut();
+    setup_actors::spawn_bowser(&mut world.commands(), Vec2::ZERO);
+    world.flush();
+    world.query::<&mut Bowser>().single_mut(world).unwrap().hp = 1;
+    for _ in 0..2 {
+        world.spawn((
+            Transform::default(),
+            Projectile {
+                kind: ProjectileKind::Fire,
+                vel: Vec2::X,
+                life: 1.0,
+            },
+        ));
+    }
+    app.update();
+    assert_eq!(app.world().resource::<GameSession>().score, 5200);
+}
+
+#[test]
+fn reaching_the_axe_protects_the_player_during_the_finish_sequence() {
+    let (mut app, player) = game(Vec2::ZERO);
+    app.add_systems(Update, mario_bowser_fireball_update);
+    let world = app.world_mut();
+    world.get_mut::<MarioPlayer>(player).unwrap().finished = true;
+    world.spawn((
+        Transform::default(),
+        BowserFireball {
+            vel: Vec2::X,
+            life: 1.0,
+        },
+    ));
+    app.update();
+    assert_eq!(app.world().resource::<GameSession>().lives, 2);
+}
+
+#[test]
+fn the_tenth_coin_awards_one_life_only_once() {
+    let (mut app, _) = game(Vec2::ZERO);
+    app.add_systems(Update, mario_collect_coins);
+    app.world_mut().resource_mut::<MarioStage>().coins = 9;
+    app.world_mut().spawn((Coin, Transform::default()));
+    app.world_mut().resource_mut::<GameSession>().paused = true;
+    app.update();
+    assert_eq!(app.world().resource::<MarioStage>().coins, 9);
+    app.world_mut().resource_mut::<GameSession>().paused = false;
+    app.update();
+    app.update();
+    let session = app.world().resource::<GameSession>();
+    assert_eq!((session.lives, session.score), (3, 200));
+    assert_eq!(app.world().resource::<MarioStage>().coins, 10);
+}
+
+#[test]
+fn a_shell_bounces_off_a_close_wall_without_hitting_its_thrower() {
+    let (mut app, player) = throwing_game();
+    app.add_systems(Update, mario_koopa_ai.before(mario_player_vs_koopa));
+    let world = app.world_mut();
+    world.spawn((
+        Transform::from_xyz(33.0, 0.0, 0.0),
+        Solid {
+            size: Vec2::splat(TILE),
+        },
+    ));
+    spawn_koopa(&mut world.commands(), Vec2::ZERO, KoopaKind::Green);
+    world.flush();
+    world.query::<&mut Koopa>().single_mut(world).unwrap().state = KoopaState::Carried;
+    world
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyJ);
+    for _ in 0..10 {
+        app.update();
+    }
+    let world = app.world_mut();
+    assert_eq!(world.get::<MarioPlayer>(player).unwrap().dead_timer, 0.0);
+    assert_eq!(
+        world.query::<&Koopa>().single(world).unwrap().vel.x,
+        -SHELL_SPEED
+    );
+}
+
+#[test]
+fn a_held_shell_survives_pause_but_not_death() {
+    let (mut app, player) = throwing_game();
+    let world = app.world_mut();
+    spawn_koopa(&mut world.commands(), Vec2::ZERO, KoopaKind::Green);
+    world.flush();
+    world.query::<&mut Koopa>().single_mut(world).unwrap().state = KoopaState::Carried;
+    world.resource_mut::<GameSession>().paused = true;
+    world
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyJ);
+    app.update();
+    app.world_mut().resource_mut::<GameSession>().paused = false;
+    app.update();
+    let world = app.world_mut();
+    assert_eq!(
+        world.query::<&Koopa>().single(world).unwrap().state,
+        KoopaState::Carried
+    );
+    world.get_mut::<MarioPlayer>(player).unwrap().dead_timer = 0.5;
+    app.update();
+    let world = app.world_mut();
+    assert!(world.query::<&Koopa>().iter(world).next().is_none());
+}
+
+#[test]
+fn throwing_a_shell_takes_two_health_points_and_contact_hurts_once() {
+    let (mut app, _) = game(Vec2::ZERO);
+    app.add_systems(
+        Update,
+        (mario_projectile_vs_bowser, mario_bowser_fireball_update).chain(),
+    );
+    let world = app.world_mut();
+    setup_actors::spawn_bowser(&mut world.commands(), Vec2::ZERO);
+    spawn_koopa(&mut world.commands(), Vec2::ZERO, KoopaKind::Green);
+    world.flush();
+    world.query::<&mut Koopa>().single_mut(world).unwrap().state =
+        KoopaState::SlidingShell { hits: 0 };
+    app.update();
+    app.update();
+    let world = app.world_mut();
+    assert_eq!(
+        world.query::<&Bowser>().single(world).unwrap().hp,
+        BOWSER_HP - 2
+    );
+    assert_eq!(world.resource::<GameSession>().lives, 1);
+    assert_eq!(world.resource::<GameSession>().score, 200);
+}
+
+#[test]
+fn sliding_shell_combo_scores_each_target_once() {
+    let (mut app, _) = game(Vec2::ZERO);
+    app.insert_resource(crate::common::render::UiFont(default()))
+        .add_systems(Update, mario_shell_kills);
+    let world = app.world_mut();
+    spawn_koopa(&mut world.commands(), Vec2::ZERO, KoopaKind::Green);
+    world.flush();
+    world.query::<&mut Koopa>().single_mut(world).unwrap().state =
+        KoopaState::SlidingShell { hits: 0 };
+    setup_actors::spawn_goomba(&mut world.commands(), Vec2::ZERO);
+    world.flush();
+    app.update();
+    assert_eq!(app.world().resource::<GameSession>().score, 200);
+    let world = app.world_mut();
+    spawn_koopa(&mut world.commands(), Vec2::ZERO, KoopaKind::Red);
+    world.flush();
+    app.update();
+    app.update();
+    assert_eq!(app.world().resource::<GameSession>().score, 600);
+}
+
+#[test]
+fn acorn_retracts_a_walking_turtle_while_fire_defeats_it() {
+    for kind in [ProjectileKind::Acorn, ProjectileKind::Fire] {
+        let (mut app, _) = game(Vec2::ZERO);
+        app.add_systems(Update, mario_projectile_update);
+        let world = app.world_mut();
+        spawn_koopa(&mut world.commands(), Vec2::ZERO, KoopaKind::Green);
+        world.flush();
+        world.spawn((
+            Transform::default(),
+            Projectile {
+                kind,
+                vel: Vec2::X,
+                life: 1.0,
+            },
+        ));
+        app.update();
+        let world = app.world_mut();
+        assert!(world.query::<&Projectile>().iter(world).next().is_none());
+        let (k, tr) = world.query::<(&Koopa, &Transform)>().single(world).unwrap();
+        match kind {
+            ProjectileKind::Acorn => {
+                assert_eq!(k.state, KoopaState::Shell);
+                assert_eq!(tr.translation.y - SHELL_H * 0.5, -KOOPA_H * 0.5);
+            }
+            ProjectileKind::Fire => {
+                assert!(k.dead);
+                assert_eq!(world.resource::<GameSession>().score, 200);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_star_does_not_defeat_a_carried_shell() {
+    let (mut app, player) = game(Vec2::ZERO);
+    app.add_systems(Update, mario_player_vs_koopa);
+    let world = app.world_mut();
+    world.get_mut::<MarioPlayer>(player).unwrap().invincible = 9.0;
+    spawn_koopa(&mut world.commands(), Vec2::X * 20.0, KoopaKind::Green);
+    world.flush();
+    world.query::<&mut Koopa>().single_mut(world).unwrap().state = KoopaState::Carried;
+    app.update();
+    let world = app.world_mut();
+    assert!(!world.query::<&Koopa>().single(world).unwrap().dead);
+    assert_eq!(world.resource::<GameSession>().score, 0);
 }

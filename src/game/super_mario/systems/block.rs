@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 
-use crate::common::audio::{PlaySfx, SfxKind};
+use crate::common::audio::PlaySfx;
 use crate::game::model::{GameEntity, GameSession};
 
 use super::super::components::*;
@@ -18,7 +18,7 @@ pub fn mario_block_anim(
     mut commands: Commands,
     mut sfx: MessageWriter<PlaySfx>,
 ) {
-    if session.paused {
+    if session.paused || session.finished {
         return;
     }
     let dt = time.delta_secs();
@@ -46,9 +46,7 @@ pub fn mario_block_anim(
             let block_pos = Vec2::new(tr.translation.x, qb.base_y);
             match qb.content {
                 QuestionContent::Coin => {
-                    stage.coins += 1;
-                    session.score = session.score.saturating_add(200);
-                    sfx.write(PlaySfx(SfxKind::Coin));
+                    super::coin::collect_coin(&mut stage, &mut session, &mut sfx);
                     commands.spawn((
                         Sprite::from_color(COLOR_COIN, Vec2::new(10.0, 14.0)),
                         Transform::from_translation(Vec3::new(

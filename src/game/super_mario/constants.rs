@@ -21,6 +21,8 @@ pub const JUMP_VEL_BONUS: f32 = 80.0;
 pub const FALL_MAX: f32 = 700.0;
 pub const STOMP_BOUNCE: f32 = 380.0;
 
+// 前方约一屏才开始巡逻，避免后半关的敌人提前走出地图。
+pub const ENEMY_WAKE_DISTANCE: f32 = TILE * 20.0;
 pub const GOOMBA_W: f32 = 33.0;
 pub const GOOMBA_H: f32 = 33.0;
 pub const GOOMBA_SPEED: f32 = 55.0;
@@ -30,9 +32,11 @@ pub const POWERUP_SIZE: f32 = 33.0;
 pub const MUSHROOM_SPEED: f32 = 90.0;
 pub const POWERUP_EMERGE_SPEED: f32 = 36.0;
 
-pub const FIREBALL_SIZE: f32 = 15.0;
+pub const PROJECTILE_SIZE: f32 = 17.0;
+pub const ACORN_SPEED: f32 = 350.0;
+pub const ACORN_CD: f32 = 0.45;
 pub const FIREBALL_SPEED: f32 = 380.0;
-pub const FIREBALL_BOUNCE: f32 = 320.0;
+pub const FIREBALL_BOUNCE: f32 = 230.0;
 pub const FIREBALL_LIFE: f32 = 2.0;
 pub const FIRE_CD: f32 = 0.25;
 

@@ -88,7 +88,12 @@ fn apply_finish(session: &mut GameSession, save: &mut SaveData) -> bool {
     }
     session.finished = true;
     session.won = true;
-    session.status = format!("冲上旗杆 · 得分 {}", session.score);
+    let goal = if session.level == 4 {
+        "拿到斧头"
+    } else {
+        "冲上旗杆"
+    };
+    session.status = format!("{goal} · 得分 {}", session.score);
     let idx = session.kind.index();
     let mut dirty = false;
     if session.score > save.high_scores[idx] {

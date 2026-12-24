@@ -12,6 +12,7 @@ pub fn mario_goomba_ai(
     time: Res<Time>,
     session: Res<GameSession>,
     mut commands: Commands,
+    player: Single<&Transform, With<MarioPlayer>>,
     mut q_goomba: Query<(Entity, &mut Goomba, &mut Transform), Without<MarioPlayer>>,
     solid_q: Query<(&Transform, &Solid), (Without<MarioPlayer>, Without<Goomba>)>,
 ) {
@@ -31,6 +32,9 @@ pub fn mario_goomba_ai(
             if g.squashed <= 0.0 {
                 g.dead = true;
             }
+            continue;
+        }
+        if (tr.translation.x - player.translation.x).abs() > ENEMY_WAKE_DISTANCE {
             continue;
         }
         g.vel.y -= GRAVITY * dt;

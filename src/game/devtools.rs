@@ -795,6 +795,36 @@ fn script_for(scene: &str) -> Option<Script> {
             s.0.push(Step::Release(InputAction::Primary));
             s
         }
+        "collection_mario_acorn" | "collection_mario_carry" | "collection_mario_combo" => {
+            let mut s = Script::default().goto_menu().enter(GameKind::SuperMario, 1);
+            s.0.extend([
+                Step::Press(InputAction::Right),
+                Step::Press(InputAction::Primary),
+            ]);
+            s = match scene {
+                "collection_mario_acorn" => s.wait(23).shot("collection_mario_acorn"),
+                "collection_mario_carry" => s.wait(75).shot("collection_mario_carry"),
+                _ => {
+                    s.0.extend([Step::Wait(82), Step::Release(InputAction::Primary)]);
+                    s.wait(2)
+                        .tap(InputAction::Primary)
+                        .wait(43)
+                        .shot("collection_mario_combo")
+                }
+            };
+            s.0.extend([
+                Step::Release(InputAction::Right),
+                Step::Release(InputAction::Primary),
+            ]);
+            s
+        }
+        "collection_mario_fire" => {
+            let mut s = Script::default().goto_menu().enter(GameKind::SuperMario, 2);
+            s.0.push(Step::ClickWorld(Vec2::new(260., -180.)));
+            s = s.wait(150).shot("collection_mario_fire");
+            s.0.push(Step::ReleaseMouse);
+            s
+        }
         "game_super_mario" => {
             let mut s = Script::default()
                 .goto_menu()
@@ -1175,6 +1205,10 @@ const ALL_SCENES: &[&str] = &[
     "collection_runner_jump",
     "collection_kart_wide",
     "collection_kart_frost",
+    "collection_mario_acorn",
+    "collection_mario_carry",
+    "collection_mario_combo",
+    "collection_mario_fire",
 ];
 
 #[derive(Resource)]

@@ -311,6 +311,7 @@ pub fn run() {
             super_mario::mario_checkpoint_update,
             super_mario::mario_player_animation,
             super_mario::mario_block_anim,
+            super_mario::mario_collect_coins,
             super_mario::mario_coin_popup,
             super_mario::mario_goomba_ai,
             super_mario::mario_player_vs_goomba,
@@ -320,7 +321,8 @@ pub fn run() {
             super_mario::mario_lava_check,
             super_mario::mario_powerup_update,
             super_mario::mario_player_vs_powerup,
-            super_mario::mario_fireball_update,
+            super_mario::mario_throw,
+            super_mario::mario_projectile_update,
             super_mario::mario_shard_update,
         )
             .chain()
@@ -332,9 +334,9 @@ pub fn run() {
         FixedUpdate,
         (
             super_mario::mario_bowser_ai,
-            super_mario::mario_bowser_fireball_update,
-            super_mario::mario_player_fire_vs_bowser,
+            super_mario::mario_projectile_vs_bowser,
             super_mario::mario_bowser_cleanup,
+            super_mario::mario_bowser_fireball_update,
             super_mario::mario_axe_check,
             super_mario::mario_flag_check,
             super_mario::mario_flag_anim,
@@ -732,9 +734,14 @@ fn setup_game(
             level,
             &save.settings.bindings[0],
         ),
-        GameKind::SuperMario => {
-            super_mario::setup_stage(&mut commands, &font, &art, hud_root, level)
-        }
+        GameKind::SuperMario => super_mario::setup_stage(
+            &mut commands,
+            &font,
+            &art,
+            hud_root,
+            level,
+            &save.settings.bindings[0],
+        ),
         GameKind::Contra => contra::setup_stage(
             &mut commands,
             &font,

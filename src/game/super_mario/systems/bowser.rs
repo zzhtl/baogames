@@ -1,11 +1,12 @@
 use bevy::prelude::*;
 
+use crate::common::audio::{PlaySfx, SfxKind};
 use crate::game::model::{GameEntity, GameSession};
 
 use super::super::components::*;
 use super::super::constants::*;
 use super::super::geometry::aabb_overlap;
-use super::super::palette::COLOR_FIREBALL_EDGE;
+use super::super::palette::{COLOR_FIREBALL_EDGE, COLOR_M_BLACK};
 use super::super::resources::MarioStage;
 use super::koopa::apply_player_damage;
 
@@ -25,7 +26,7 @@ pub fn mario_bowser_ai(
     let p_pos = ptr.translation.truncate();
 
     for (mut bow, mut tr) in &mut q_bow {
-        if bow.dead {
+        if bow.dead || (tr.translation.x - p_pos.x).abs() > ENEMY_WAKE_DISTANCE {
             continue;
         }
         bow.dir_t -= dt;
@@ -118,6 +119,7 @@ pub fn mario_bowser_fireball_update(
     mut session: ResMut<GameSession>,
     mut q: Query<(Entity, &mut BowserFireball, &mut Transform), Without<MarioPlayer>>,
     mut player_q: Query<(Entity, &mut MarioPlayer, &Transform), Without<BowserFireball>>,
+    boss: Query<&Transform, (With<Bowser>, Without<BowserFireball>)>,
 ) {
     if session.paused || session.finished {
         return;
@@ -129,6 +131,19 @@ pub fn mario_bowser_fireball_update(
     let p_pos = ptr.translation.truncate();
     let p_size = player.state.size();
 
+    if !player.finished
+        && boss.iter().any(|tr| {
+            aabb_overlap(
+                p_pos,
+                p_size,
+                tr.translation.truncate(),
+                Vec2::new(BOWSER_W, BOWSER_H),
+            )
+        })
+    {
+        apply_player_damage(&mut commands, player_e, &mut player, &mut session);
+    }
+
     for (e, mut fb, mut tr) in &mut q {
         fb.life -= dt;
         if fb.life <= 0.0 {
@@ -139,38 +154,58 @@ pub fn mario_bowser_fireball_update(
         let pos = tr.translation.truncate();
         if aabb_overlap(pos, Vec2::splat(16.0), p_pos, p_size) {
             commands.entity(e).despawn();
-            if player.invincible <= 0.0
-                && player.transform_t <= 0.0
-                && !(player.invincible > 5.0)
-            {
+            if !player.finished {
                 apply_player_damage(&mut commands, player_e, &mut player, &mut session);
             }
         }
     }
 }
 
-pub fn mario_player_fire_vs_bowser(
+pub fn mario_projectile_vs_bowser(
     mut commands: Commands,
     mut session: ResMut<GameSession>,
-    fire_q: Query<(Entity, &Transform), (With<Fireball>, Without<Bowser>)>,
-    mut bow_q: Query<(&mut Bowser, &Transform), Without<Fireball>>,
+    shots: Query<(Entity, &Transform), With<Projectile>>,
+    shells: Query<(Entity, &Transform, &Koopa)>,
+    mut bow_q: Query<(&mut Bowser, &Transform)>,
+    mut health: Query<(&BossHealthPoint, &mut Sprite)>,
+    mut sfx: MessageWriter<PlaySfx>,
 ) {
-    let bowser_size = Vec2::new(BOWSER_W, BOWSER_H);
-    for (mut bow, btr) in &mut bow_q {
-        if bow.dead {
-            continue;
-        }
-        let bp = btr.translation.truncate();
-        for (fe, ftr) in &fire_q {
-            let fp = ftr.translation.truncate();
-            if aabb_overlap(fp, Vec2::splat(FIREBALL_SIZE), bp, bowser_size) {
-                bow.hp -= 1;
-                commands.entity(fe).despawn();
-                session.score = session.score.saturating_add(200);
-                if bow.hp <= 0 {
-                    bow.dead = true;
-                    session.score = session.score.saturating_add(5000);
+    if session.paused || session.finished {
+        return;
+    }
+    let Ok((mut bow, tr)) = bow_q.single_mut() else {
+        return;
+    };
+    if bow.dead {
+        return;
+    }
+    let shots = shots
+        .iter()
+        .map(|(e, t)| (e, t, Vec2::splat(PROJECTILE_SIZE), 1));
+    let shells = shells
+        .iter()
+        .filter(|(_, _, k)| matches!(k.state, KoopaState::SlidingShell { .. }))
+        .map(|(e, t, _)| (e, t, Vec2::new(SHELL_W, SHELL_H), 2));
+    for (e, t, size, damage) in shots.chain(shells) {
+        if aabb_overlap(
+            t.translation.truncate(),
+            size,
+            tr.translation.truncate(),
+            Vec2::new(BOWSER_W, BOWSER_H),
+        ) {
+            bow.hp -= damage;
+            for (point, mut sprite) in &mut health {
+                if point.0 >= bow.hp {
+                    sprite.color = COLOR_M_BLACK;
                 }
+            }
+            sfx.write(PlaySfx(SfxKind::Hit));
+            commands.entity(e).despawn();
+            session.score = session.score.saturating_add(200);
+            if bow.hp <= 0 {
+                bow.dead = true;
+                session.score = session.score.saturating_add(5000);
+                break;
             }
         }
     }

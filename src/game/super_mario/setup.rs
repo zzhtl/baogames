@@ -2,6 +2,7 @@ use bevy::prelude::*;
 
 use crate::common::constants::{ARENA_H, ARENA_W};
 use crate::common::render::UiFont;
+use crate::common::settings::{InputAction, PlayerBindings};
 use crate::game::hud::hud_text;
 use crate::game::model::GameEntity;
 use crate::game::storybook::{self, StoryArt};
@@ -10,6 +11,7 @@ use super::components::*;
 use super::constants::*;
 use super::geometry::tile_center;
 use super::levels::{build_level_1_1, build_level_1_2, build_level_1_3, build_level_1_4};
+use super::palette::{COLOR_COIN, COLOR_QUESTION_DARK};
 use super::resources::{MarioControls, MarioStage};
 use super::setup_actors::{
     spawn_axe, spawn_bowser, spawn_goomba, spawn_koopa, spawn_player,
@@ -25,6 +27,7 @@ pub fn setup_stage(
     art: &StoryArt,
     hud_root: Entity,
     level: u8,
+    bindings: &PlayerBindings,
 ) {
     commands.insert_resource(MarioControls::default());
     commands.spawn((
@@ -35,31 +38,30 @@ pub fn setup_stage(
         GameEntity,
     ));
 
-    if level == 1 || level == 3 {
-        let message = if level == 1 {
-            "跳起来顶问号，收集道具"
-        } else {
-            "走到边缘，按住跳跃跳得更远"
-        };
-        let sign = art.plaque(
-            commands,
-            Vec2::new(TILE * 7.0, 62.0),
-            Vec2::new(274.0, 42.0),
-            storybook::CREAM,
-            storybook::EDGE,
-            Z_BG_FAR + 1.0,
-        );
-        hud_text(
-            commands,
-            font,
-            sign,
-            message,
-            Vec2::ZERO,
-            19.0,
-            storybook::INK,
-            (),
-        );
-    }
+    let message = match level {
+        2 => "吃花后按住投掷，连发火球",
+        3 => "走到边缘，按住跳跃跳得更远",
+        4 => "扔龟壳打首领，再去拿斧头",
+        _ => "橡果打乌龟，走近捡壳再扔",
+    };
+    let sign = art.plaque(
+        commands,
+        Vec2::new(TILE * 7.0, 62.0),
+        Vec2::new(274.0, 42.0),
+        storybook::CREAM,
+        storybook::EDGE,
+        Z_BG_FAR + 1.0,
+    );
+    hud_text(
+        commands,
+        font,
+        sign,
+        message,
+        Vec2::ZERO,
+        19.0,
+        storybook::INK,
+        (),
+    );
 
     let mut player_spawn = Vec2::new(2.0 * TILE, FLOOR_Y + TILE);
     let mut goomba_spawns: Vec<Vec2> = Vec::new();
@@ -99,6 +101,21 @@ pub fn setup_stage(
                 'l' => spawn_lava(commands, pos),
                 'L' => spawn_moving_platform(commands, pos, true),
                 'H' => spawn_moving_platform(commands, pos, false),
+                'o' => spawn_coin(commands, art, pos),
+                'f' => {
+                    commands.spawn((
+                        art.collection.token(1, POWERUP_SIZE + 5.0),
+                        Transform::from_translation(pos.extend(Z_POWERUP)),
+                        PowerUp {
+                            kind: PowerUpKind::FireFlower,
+                            vel: Vec2::ZERO,
+                            emerge_y_target: pos.y,
+                            emerged: true,
+                            on_ground: false,
+                        },
+                        GameEntity,
+                    ));
+                }
                 'F' => {
                     flag_col = col;
                 }
@@ -120,7 +137,7 @@ pub fn setup_stage(
                         .push(Vec2::new(pos.x, pos.y - (TILE - KOOPA_H) * 0.5 + 6.0));
                 }
                 'b' => {
-                    bowser_spawn = Some(Vec2::new(pos.x, pos.y));
+                    bowser_spawn = Some(pos + Vec2::Y * (BOWSER_H - TILE) * 0.5);
                 }
                 'C' => spawn_castle(commands, pos),
                 _ => {}
@@ -150,7 +167,7 @@ pub fn setup_stage(
         spawn_bowser(commands, p);
     }
 
-    spawn_hud(commands, font, art, hud_root);
+    spawn_hud(commands, font, art, hud_root, bindings);
 
     commands.insert_resource(MarioStage {
         time_left: LEVEL_TIME,
@@ -162,33 +179,68 @@ pub fn setup_stage(
     });
 }
 
-fn spawn_hud(commands: &mut Commands, font: &UiFont, art: &StoryArt, root: Entity) {
-    for (i, (label, kind)) in [
-        ("得分", HudKind::Score),
-        ("金币", HudKind::Coins),
-        ("世界", HudKind::World),
-        ("时间", HudKind::Time),
-        ("生命", HudKind::Lives),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let x = -289.0 + i as f32 * 106.0;
+fn spawn_coin(commands: &mut Commands, art: &StoryArt, pos: Vec2) {
+    let coin = art.plaque(
+        commands,
+        pos,
+        Vec2::new(19.0, 25.0),
+        COLOR_COIN,
+        COLOR_QUESTION_DARK,
+        Z_COIN,
+    );
+    commands.entity(coin).insert(Coin);
+    commands.spawn((
+        art.rounded(Vec2::new(4.0, 13.0), storybook::CREAM),
+        Transform::from_xyz(-1.0, 1.0, 0.1),
+        ChildOf(coin),
+        GameEntity,
+    ));
+}
+
+fn spawn_hud(
+    commands: &mut Commands,
+    font: &UiFont,
+    art: &StoryArt,
+    root: Entity,
+    bindings: &PlayerBindings,
+) {
+    let key = bindings.binding(InputAction::Primary).keyboard.label();
+    let attack = format!("{key} / 左键");
+    for (label, kind, x, width) in [
+        ("得分", HudKind::Score, -294.0, 90.0),
+        ("金币", HudKind::Coins, -209.0, 68.0),
+        ("世界", HudKind::World, -141.0, 56.0),
+        ("时间", HudKind::Time, -77.0, 60.0),
+        ("生命", HudKind::Lives, -13.0, 56.0),
+        (attack.as_str(), HudKind::Attack, 103.0, 164.0),
+    ] {
         let panel = art.plaque(
             commands,
             Vec2::new(x, 241.0),
-            Vec2::new(100.0, 44.0),
+            Vec2::new(width, 44.0),
             storybook::CREAM,
             storybook::EDGE,
             0.0,
         );
         commands.entity(panel).insert(ChildOf(root));
+        let text_x = if kind == HudKind::Attack {
+            commands.spawn((
+                art.collection.token(5, 32.0),
+                Transform::from_xyz(x - 57.0, 241.0, 1.0),
+                AttackIcon,
+                ChildOf(root),
+                GameEntity,
+            ));
+            x + 17.0
+        } else {
+            x
+        };
         hud_text(
             commands,
             font,
             root,
             label,
-            Vec2::new(x, 252.0),
+            Vec2::new(text_x, 252.0),
             12.5,
             storybook::MUTED,
             (),
@@ -198,7 +250,7 @@ fn spawn_hud(commands: &mut Commands, font: &UiFont, art: &StoryArt, root: Entit
             font,
             root,
             "",
-            Vec2::new(x, 233.0),
+            Vec2::new(text_x, 233.0),
             18.0,
             storybook::INK,
             MarioHud { kind },

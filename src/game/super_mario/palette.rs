@@ -24,7 +24,6 @@ pub const COLOR_FLOWER_RED: Color = Color::srgb(0.95, 0.20, 0.18);
 pub const COLOR_FLOWER_YELLOW: Color = Color::srgb(0.98, 0.86, 0.18);
 pub const COLOR_FLOWER_GREEN: Color = Color::srgb(0.10, 0.74, 0.18);
 pub const COLOR_ONEUP_GREEN: Color = Color::srgb(0.18, 0.78, 0.20);
-pub const COLOR_FIREBALL_CORE: Color = Color::srgb(1.0, 0.85, 0.20);
 pub const COLOR_FIREBALL_EDGE: Color = Color::srgb(0.95, 0.35, 0.10);
 
 pub const COLOR_DARK_BRICK: Color = Color::srgb(0.30, 0.30, 0.34);

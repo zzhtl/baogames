@@ -140,12 +140,15 @@ pub fn mario_player_vs_powerup(
                 session.score = session.score.saturating_add(1000);
             }
             PowerUpKind::FireFlower => {
-                let next = match player.state {
-                    PowerState::Small => PowerState::Big,
-                    PowerState::Big | PowerState::Fire => PowerState::Fire,
-                };
-                if next != player.state {
-                    upgrade_player(&mut commands, player_e, &mut player, &mut player_tr, next);
+                if player.state != PowerState::Fire {
+                    upgrade_player(
+                        &mut commands,
+                        player_e,
+                        &mut player,
+                        &mut player_tr,
+                        PowerState::Fire,
+                    );
+                    player.fire_cd = 0.0;
                 }
                 session.score = session.score.saturating_add(1000);
             }

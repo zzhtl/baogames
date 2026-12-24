@@ -9,7 +9,6 @@ use crate::game::pointer::GamePointer;
 use super::super::components::*;
 use super::super::constants::*;
 use super::super::resources::MarioControls;
-use super::super::setup_actors::spawn_fireball;
 
 pub fn mario_sample_input(
     camera: Single<&Transform, With<crate::common::pixel_canvas::InGameCamera>>,
@@ -30,12 +29,13 @@ pub fn mario_sample_input(
         .horizontal(&player_pos, &camera)
         .unwrap_or(actions.movement(player).x);
     controls.run_held = actions.pressed(player, InputAction::Primary);
+    controls.fire_held = controls.run_held || pointer.held.is_some();
     controls.jump_held = pointer.right_held || actions.pressed(player, InputAction::Secondary);
     if pointer.right || actions.just_pressed(player, InputAction::Secondary) {
         controls.latch_jump(save.settings.gameplay_profile);
     }
     if pointer.click.is_some() || actions.just_pressed(player, InputAction::Primary) {
-        controls.fire_buffer_ticks = controls.fire_buffer_ticks.max(2);
+        controls.fire_buffer_ticks = 6;
     }
 }
 
@@ -44,7 +44,6 @@ pub fn mario_player_input(
     save: Res<SaveData>,
     time: Res<Time>,
     session: Res<GameSession>,
-    mut commands: Commands,
     mut q: Query<(&mut MarioPlayer, &mut Transform)>,
     mut sfx: MessageWriter<PlaySfx>,
 ) {
@@ -127,19 +126,6 @@ pub fn mario_player_input(
     if player.fire_cd > 0.0 {
         player.fire_cd = (player.fire_cd - dt).max(0.0);
     }
-    if matches!(player.state, PowerState::Fire)
-        && controls.fire_buffer_ticks > 0
-        && player.fire_cd <= 0.0
-    {
-        let dir = if player.facing == Facing::Right { 1.0 } else { -1.0 };
-        let muzzle = Vec2::new(tr.translation.x + dir * 14.0, tr.translation.y + 4.0);
-        spawn_fireball(&mut commands, muzzle, dir);
-        player.fire_cd = FIRE_CD;
-        controls.fire_buffer_ticks = 0;
-    } else {
-        controls.fire_buffer_ticks = controls.fire_buffer_ticks.saturating_sub(1);
-    }
-
     if player.transform_t > 0.0 {
         player.transform_t = (player.transform_t - dt).max(0.0);
     }

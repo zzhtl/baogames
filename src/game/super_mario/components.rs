@@ -91,8 +91,15 @@ pub struct PowerUp {
     pub on_ground: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ProjectileKind {
+    Acorn,
+    Fire,
+}
+
 #[derive(Component)]
-pub struct Fireball {
+pub struct Projectile {
+    pub kind: ProjectileKind,
     pub vel: Vec2,
     pub life: f32,
 }
@@ -114,7 +121,8 @@ pub enum KoopaKind {
 pub enum KoopaState {
     Walking,
     Shell,
-    SlidingShell,
+    Carried,
+    SlidingShell { hits: u8 },
 }
 
 #[derive(Component)]
@@ -153,6 +161,9 @@ pub struct Bowser {
 }
 
 #[derive(Component)]
+pub struct BossHealthPoint(pub i32);
+
+#[derive(Component)]
 pub struct BowserFireball {
     pub vel: Vec2,
     pub life: f32,
@@ -174,6 +185,12 @@ pub struct Goomba {
     pub squashed: f32,
     pub dead: bool,
 }
+
+#[derive(Component)]
+pub struct Coin;
+
+#[derive(Component)]
+pub struct AttackIcon;
 
 #[derive(Component)]
 pub struct CoinPopup {
@@ -202,6 +219,7 @@ pub enum HudKind {
     Time,
     World,
     Lives,
+    Attack,
 }
 
 #[cfg(test)]
