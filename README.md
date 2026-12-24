@@ -2,6 +2,11 @@
 
 Rust + Bevy 编写的 40 合 1 桌面小游戏合集，包含 10 款经典动作与街机游戏、24 款益智与专注力小游戏，以及 6 款可听、可学、可对弈的棋类游戏。项目使用原创像素精灵、绘本插画与芯片音乐，在不复制原作素材的前提下重现经典玩法与手感。
 
+## v0.5.0 更新
+
+- **超级玛丽**开局按 `J` 或点鼠标左键就能扔橡果。打中乌龟后走近捡壳，再按一次扔出去。吃到火力花后按住可连发火球。四关新增金币路线，每集齐 10 枚加一条命。
+- **小熊猫快跑**和**山谷飞车**各有 20 关。快跑可以捡风车、蝴蝶和草莓，飞车可以在弯道和窄桥上用雪花、雨伞或火焰道具。
+
 ## v0.4.1 新增 8 款游戏
 
 在大厅点分类右侧的翻页按钮，或按 `PageDown`，就能找到新游戏。
@@ -16,15 +21,15 @@ Rust + Bevy 编写的 40 合 1 桌面小游戏合集，包含 10 款经典动作
 
 ## 下载
 
-下表提供 [v0.4.1 发布包](https://github.com/zzhtl/baogames/releases/tag/v0.4.1)，也可以查看[最新正式版](https://github.com/zzhtl/baogames/releases/latest)。
+下表提供 [v0.5.0 发布包](https://github.com/zzhtl/baogames/releases/tag/v0.5.0)，也可以查看[最新正式版](https://github.com/zzhtl/baogames/releases/latest)。
 
 | 平台 | 文件 | 说明 |
 | --- | --- | --- |
-| Linux x86_64 | [下载 tar.gz](https://github.com/zzhtl/baogames/releases/download/v0.4.1/baogames-0.4.1-linux-x86_64.tar.gz) | 解压后运行 `./baogames` |
-| Windows x86_64 | [下载 ZIP](https://github.com/zzhtl/baogames/releases/download/v0.4.1/baogames-0.4.1-windows-x86_64.zip) | 解压后运行 `baogames.exe` |
-| macOS Apple 芯片 | [下载 DMG](https://github.com/zzhtl/baogames/releases/download/v0.4.1/baogames-0.4.1-macos-arm64.dmg) 或 [ZIP](https://github.com/zzhtl/baogames/releases/download/v0.4.1/baogames-0.4.1-macos-arm64.zip) | 适用于 M 系列芯片，打开 `BaoGames.app` |
+| Linux x86_64 | [下载 tar.gz](https://github.com/zzhtl/baogames/releases/download/v0.5.0/baogames-0.5.0-linux-x86_64.tar.gz) | 解压后运行 `./baogames` |
+| Windows x86_64 | [下载 ZIP](https://github.com/zzhtl/baogames/releases/download/v0.5.0/baogames-0.5.0-windows-x86_64.zip) | 解压后运行 `baogames.exe` |
+| macOS Apple 芯片 | [下载 DMG](https://github.com/zzhtl/baogames/releases/download/v0.5.0/baogames-0.5.0-macos-arm64.dmg) 或 [ZIP](https://github.com/zzhtl/baogames/releases/download/v0.5.0/baogames-0.5.0-macos-arm64.zip) | 适用于 M 系列芯片，打开 `BaoGames.app` |
 
-字体、游戏插画与教学语音均已内嵌进二进制，包里不带 `assets/`，解压即可运行。可下载 [SHA256SUMS](https://github.com/zzhtl/baogames/releases/download/v0.4.1/SHA256SUMS) 核对文件。Linux 在下载目录运行 `sha256sum -c --ignore-missing SHA256SUMS`，macOS 用 `shasum -a 256 文件名` 与清单比对。
+字体、游戏插画与教学语音均已内嵌进二进制，包里不带 `assets/`，解压即可运行。可下载 [SHA256SUMS](https://github.com/zzhtl/baogames/releases/download/v0.5.0/SHA256SUMS) 核对文件。Linux 在下载目录运行 `sha256sum -c --ignore-missing SHA256SUMS`，macOS 用 `shasum -a 256 文件名` 与清单比对。
 
 - **Linux**：依赖发行版自带的 ALSA、udev、Wayland/X11 运行库（`libasound2`、`libudev`、`libwayland-client`、`libxkbcommon`），桌面环境一般都有。发布包在 Ubuntu 24.04 上构建。如果系统提示 glibc 版本过低，请在本机从源码编译。
 - **macOS**：只做了 ad-hoc 签名、未公证，首次打开被 Gatekeeper 拦截时右键 →「打开」，或执行 `xattr -dr com.apple.quarantine BaoGames.app`。
