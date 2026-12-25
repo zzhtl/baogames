@@ -9,6 +9,7 @@ pub mod contra;
 #[cfg(feature = "devtools")]
 mod devtools;
 mod hud;
+mod islands;
 pub mod linkup;
 pub mod maze;
 pub mod memory_match;
@@ -22,7 +23,6 @@ pub mod schulte;
 pub mod simon;
 pub mod sliding;
 pub mod sokoban;
-pub mod space_shooter;
 pub mod spotdiff;
 pub mod storybook;
 pub mod stroop;
@@ -125,6 +125,25 @@ pub fn run() {
     )
     .add_systems(
         PreUpdate,
+        islands::sample
+            .after(pointer::sample)
+            .run_if(in_state(AppState::Playing))
+            .run_if(resource_exists::<islands::Stage>),
+    )
+    .add_systems(
+        FixedUpdate,
+        islands::step
+            .run_if(in_state(AppState::Playing))
+            .run_if(resource_exists::<islands::Stage>),
+    )
+    .add_systems(
+        Update,
+        islands::render
+            .run_if(in_state(AppState::Playing))
+            .run_if(resource_exists::<islands::Stage>),
+    )
+    .add_systems(
+        PreUpdate,
         rush::sample
             .after(pointer::sample)
             .run_if(in_state(AppState::Playing))
@@ -169,13 +188,6 @@ pub fn run() {
             .after(pointer::sample)
             .run_if(in_state(AppState::Playing))
             .run_if(resource_exists::<bomb_maze::BMStage>),
-    )
-    .add_systems(
-        PreUpdate,
-        space_shooter::space_sample_input
-            .after(pointer::sample)
-            .run_if(in_state(AppState::Playing))
-            .run_if(resource_exists::<space_shooter::SpaceState>),
     )
     .add_systems(
         PreUpdate,
@@ -269,36 +281,6 @@ pub fn run() {
             .chain()
             .run_if(in_state(AppState::Playing))
             .run_if(resource_exists::<bomb_maze::BMStage>),
-    )
-    .add_systems(
-        FixedUpdate,
-        (
-            space_shooter::space_player_input,
-            space_shooter::space_spawner,
-            space_shooter::space_enemy_ai,
-            space_shooter::space_bullets_update,
-            space_shooter::space_powerup_drop_and_pickup,
-            space_shooter::space_collisions,
-            space_shooter::space_despawn_offscreen,
-        )
-            .chain()
-            .run_if(in_state(AppState::Playing))
-            .run_if(resource_exists::<space_shooter::SpaceState>),
-    )
-    .add_systems(
-        Update,
-        (
-            space_shooter::space_stars_scroll,
-            space_shooter::space_player_blink,
-            space_shooter::space_enemy_visual_update,
-            space_shooter::space_powerup_visual_update,
-            space_shooter::space_effects_update,
-            space_shooter::space_lifetimes,
-            space_shooter::space_hud_update,
-        )
-            .chain()
-            .run_if(in_state(AppState::Playing))
-            .run_if(resource_exists::<space_shooter::SpaceState>),
     )
     .add_systems(
         FixedUpdate,
@@ -661,19 +643,19 @@ fn setup_game(
     music.write(PlayMusic(match selected.0 {
         GameKind::Tank => MusicKind::Tank,
         GameKind::BombMaze => MusicKind::BombMaze,
-        GameKind::SpaceShooter | GameKind::Kart => MusicKind::SpaceShooter,
-        GameKind::SuperMario | GameKind::Runner => MusicKind::SuperMario,
+        GameKind::Escort | GameKind::Rally | GameKind::Brawl => MusicKind::SpaceShooter,
+        GameKind::SuperMario | GameKind::Mine => MusicKind::SuperMario,
         GameKind::Contra => MusicKind::Contra,
-        GameKind::BubbleBobble => MusicKind::BubbleShooter,
+        GameKind::BubbleBobble | GameKind::Paint | GameKind::Dive => MusicKind::BubbleShooter,
         GameKind::MemoryMatch => MusicKind::MemoryMatch,
-        GameKind::Sokoban => MusicKind::Sokoban,
+        GameKind::Sokoban | GameKind::Ninja => MusicKind::Sokoban,
         GameKind::Schulte => MusicKind::Schulte,
         GameKind::Stroop => MusicKind::Stroop,
-        GameKind::Sudoku => MusicKind::Sudoku,
+        GameKind::Sudoku | GameKind::Mage => MusicKind::Sudoku,
         GameKind::Sliding => MusicKind::Sliding,
-        GameKind::MazeRun => MusicKind::MazeRun,
-        GameKind::LinkUp => MusicKind::LinkUp,
-        GameKind::Simon => MusicKind::Simon,
+        GameKind::MazeRun | GameKind::Ruins | GameKind::Glide => MusicKind::MazeRun,
+        GameKind::LinkUp | GameKind::Spirits | GameKind::Knight => MusicKind::LinkUp,
+        GameKind::Simon | GameKind::Dragon => MusicKind::Simon,
         GameKind::SpotDiff => MusicKind::SpotDiff,
         GameKind::Pattern | GameKind::Mirror | GameKind::Balance | GameKind::Rotation => MusicKind::Sudoku,
         GameKind::FlashGrid | GameKind::Shells | GameKind::Shadows => MusicKind::MemoryMatch,
@@ -701,10 +683,12 @@ fn setup_game(
         commands.entity(hud_root).insert(ChildOf(camera));
     }
 
-    if !matches!(
-        selected.0,
-        GameKind::SuperMario | GameKind::Contra | GameKind::Runner | GameKind::Kart
-    ) {
+    if !selected.0.is_adventure()
+        && !matches!(
+            selected.0,
+            GameKind::SuperMario | GameKind::Contra | GameKind::Rally
+        )
+    {
         art.backdrop(&mut commands, selected.0, canvas.display_mode.world_width());
     }
 
@@ -726,14 +710,6 @@ fn setup_game(
             &save.settings.bindings[0],
         ),
         GameKind::BombMaze => bomb_maze::setup_stage(&mut commands, &font, &art, hud_root, level),
-        GameKind::SpaceShooter => space_shooter::setup_stage(
-            &mut commands,
-            &font,
-            &art,
-            hud_root,
-            level,
-            &save.settings.bindings[0],
-        ),
         GameKind::SuperMario => super_mario::setup_stage(
             &mut commands,
             &font,
@@ -757,12 +733,19 @@ fn setup_game(
             memory_match::setup_stage(&mut commands, &font, &art, hud_root, level)
         }
         GameKind::Sokoban => sokoban::setup_stage(&mut commands, &font, &art, hud_root, level),
-        kind @ (GameKind::Runner | GameKind::Kart) => rush::setup_stage(
+        kind if kind.is_adventure() => islands::setup_stage(
+            &mut commands,
+            &font,
+            &art,
+            kind,
+            level,
+            canvas.display_mode.world_width(),
+        ),
+        GameKind::Rally => rush::setup_stage(
             &mut commands,
             &font,
             &art,
             hud_root,
-            kind,
             level,
             &save.settings.bindings[0],
             canvas.display_mode.world_width(),
@@ -930,7 +913,6 @@ fn cleanup<T: Component>(mut commands: Commands, entities: Query<Entity, With<T>
 fn cleanup_stage_resources(mut commands: Commands) {
     commands.remove_resource::<tank::TankStage>();
     commands.remove_resource::<bomb_maze::BMStage>();
-    commands.remove_resource::<space_shooter::SpaceState>();
     commands.remove_resource::<super_mario::MarioStage>();
     commands.remove_resource::<contra::ContraStage>();
     commands.remove_resource::<bubble_shooter::BubbleStage>();
@@ -946,6 +928,7 @@ fn cleanup_stage_resources(mut commands: Commands) {
     commands.remove_resource::<spotdiff::SpotDiffStage>();
     commands.remove_resource::<training::TrainingStage>();
     commands.remove_resource::<rush::RushStage>();
+    commands.remove_resource::<islands::Stage>();
     commands.remove_resource::<board::BoardStage>();
     commands.remove_resource::<pointer::GamePointer>();
     commands.remove_resource::<crate::common::input::ArrowShortcuts>();

@@ -1,0 +1,167 @@
+use super::{Controls, GameSession, SfxKind};
+
+pub(super) const CHAPTERS: [(&str, &str); 10] = [
+    ("骑士试炼", "小獾接过银盾，击败守门武士后走到右边的大门。"),
+    ("回响大厅", "看见红色蓄力就举盾，挡下重击时可以反击。"),
+    ("守卫队长", "队长的盔甲更厚，趁他眩晕时连续挥剑。"),
+    ("内城钟声", "钟声惊动了第二队守卫，别急着冲向大门。"),
+    ("王城阶梯", "城中居民被困在山后，穿过石门寻找火山通道。"),
+    ("火山前哨", "熔岩巨人把守通道。等它出拳前的一刻举盾。"),
+    ("赤焰走廊", "盾牌有冷却时间，来不及格挡时可以退后。"),
+    ("熔岩之心", "守卫轮流赶来，贴近后出剑，架盾抵挡反击。"),
+    ("最后的守门人", "守门人越战越快，看清蓄力提示再行动。"),
+    ("银盾归来", "打败巨人，穿过城门，带大家回家！"),
+];
+
+pub(super) struct Knight {
+    pub x: f32,
+    pub enemy: f32,
+    pub hp: u8,
+    pub max_hp: u8,
+    pub left: u8,
+    pub sword: u8,
+    pub block: u8,
+    pub windup: u8,
+    pub stun: u8,
+    pub hurt: u8,
+}
+impl Knight {
+    pub fn new(level: u8) -> Self {
+        let hp = 3 + level / 2;
+        Self {
+            x: -202.,
+            enemy: 159.,
+            hp,
+            max_hp: hp,
+            left: 1 + level / 4,
+            sword: 0,
+            block: 0,
+            windup: 0,
+            stun: 0,
+            hurt: 0,
+        }
+    }
+    pub fn step(&mut self, c: Controls, s: &mut GameSession, _frame: u32) -> Option<SfxKind> {
+        self.sword = self.sword.saturating_sub(1);
+        self.block = self.block.saturating_sub(1);
+        self.stun = self.stun.saturating_sub(1);
+        self.hurt = self.hurt.saturating_sub(1);
+        let dx = c
+            .target
+            .map_or(c.movement.x, |p| ((p.x - self.x) / 8.).clamp(-1., 1.));
+        self.x = (self.x + dx * 3.8).clamp(-292., 292.);
+        if self.left == 0 {
+            if self.x > 243. {
+                s.finished = true;
+                s.won = true;
+                s.score += s.lives as u32 * 180;
+                s.status = format!("城门开启  ·  体力 {}  ·  {} 分", s.lives, s.score);
+            }
+            return None;
+        }
+        self.x = self.x.min(self.enemy - 72.);
+        let mut sound = None;
+        if c.secondary && self.block == 0 {
+            self.block = 46;
+        }
+        let gap = self.enemy - self.x;
+        if self.stun == 0 {
+            if self.windup > 0 {
+                self.windup -= 1;
+                if self.windup == 0 {
+                    if gap > 135. {
+                        self.stun = 24;
+                    } else if self.block > 23 {
+                        self.stun = 45;
+                        self.hp = self.hp.saturating_sub(2);
+                        s.score += 120;
+                        sound = Some(SfxKind::Powerup);
+                    } else {
+                        self.x = (self.x - 77.).max(-292.);
+                        self.hurt = 25;
+                        s.lives -= 1;
+                        self.stun = 20;
+                        sound = Some(SfxKind::Hit);
+                    }
+                }
+            } else if gap > 108. {
+                self.enemy -= 1.5 + s.level as f32 * 0.12;
+            } else {
+                self.windup = 42 - s.level;
+            }
+        }
+        if (c.held || c.primary) && self.sword == 0 && self.block <= 23 && self.hurt == 0 {
+            self.sword = 20;
+            if gap <= 127. {
+                self.hp = self.hp.saturating_sub(1);
+                s.score += 60;
+                sound = Some(SfxKind::Stomp);
+            }
+        }
+        if self.hp == 0 {
+            self.left -= 1;
+            self.windup = 0;
+            if self.left > 0 {
+                self.hp = self.max_hp;
+                self.enemy = 235.;
+                self.x = self.x.min(14.);
+                self.stun = 22;
+            }
+        }
+        if s.lives == 0 {
+            s.finished = true;
+            s.status = "看到红色提示，等敌人举起武器再架盾".into();
+        }
+        sound
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::{islands::session, model::GameKind};
+
+    #[test]
+    fn counter_then_walk_through_every_gate() {
+        for level in 1..=10 {
+            let mut k = Knight::new(level);
+            let mut s = session(GameKind::Knight, level);
+            for f in 1..1600 {
+                k.step(
+                    Controls {
+                        movement: bevy::prelude::Vec2::X,
+                        held: true,
+                        secondary: k.windup == 12,
+                        ..Default::default()
+                    },
+                    &mut s,
+                    f,
+                );
+                if s.finished {
+                    break;
+                }
+            }
+            assert!(s.won && k.left == 0 && s.lives == 3, "第 {level} 关");
+        }
+    }
+    #[test]
+    fn shields_must_be_timed() {
+        let mut k = Knight::new(10);
+        let mut s = session(GameKind::Knight, 10);
+        k.x = 80.;
+        for f in 1..400 {
+            k.step(
+                Controls {
+                    secondary: f == 1,
+                    ..Default::default()
+                },
+                &mut s,
+                f,
+            );
+            if s.finished {
+                break;
+            }
+        }
+        assert!(s.finished && !s.won);
+    }
+}

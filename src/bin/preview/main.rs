@@ -19,7 +19,6 @@ use bevy::math::Vec2;
 
 use baogames::common::constants::{ARENA_W, WINDOW_W};
 use baogames::common::sprite_def::SpriteDef;
-use baogames::game::space_shooter::sprites as ss;
 use baogames::game::tank::sprites as ts;
 
 use baogames::game::storybook::{self, Arcade, TileArt, collection};
@@ -72,12 +71,7 @@ const ROSTERS: &[(&str, &[&str])] = &[
             "ice", "base", "star", "grenade", "helmet", "onelife", "clock", "shovel",
         ],
     ),
-    (
-        "space",
-        &[
-            "player", "scout", "sniper", "bomber", "carrier", "boss", "powerup",
-        ],
-    ),
+    ("escort", &["player", "airship", "drone", "boss"]),
     (
         "bomb",
         &[
@@ -168,17 +162,27 @@ fn painted_sprite(game: &str, name: &str) -> Option<(RgbaImage, Vec2)> {
         ("tank", "armor") => (vehicle(5), 33.0),
         ("tank", "brick") => (tile(TileArt::Brick), 16.4),
         ("tank", "bush") => (tile(TileArt::Hedge), 32.0),
-        ("space", "player" | "ship") => (vehicle(6), ss::SHIP_PLAYER.size.y),
-        ("space", name) => {
-            let (i, size) = match name {
-                "scout" => (7, ss::ENEMY_SCOUT.size),
-                "sniper" => (8, ss::ENEMY_SNIPER.size),
-                "bomber" => (9, ss::ENEMY_BOMBER.size),
-                "carrier" => (10, ss::ENEMY_CARRIER.size),
-                "boss" => (11, ss::ENEMY_BOSS.size),
+        ("escort", name) => {
+            let (index, size) = match name {
+                "player" => (0, 76.),
+                "airship" => (1, 123.),
+                "drone" => (2, 53.),
+                "boss" => (3, 133.),
                 _ => return None,
             };
-            return Some((imageops::flip_vertical(&vehicle(i)), size));
+            let rect = collection::role_frame(index);
+            (
+                image::load_from_memory(collection::ROLES)
+                    .expect("护航图集可以解码")
+                    .crop_imm(
+                        rect.min.x as u32,
+                        rect.min.y as u32,
+                        rect.width() as u32,
+                        rect.height() as u32,
+                    )
+                    .into_rgba8(),
+                size,
+            )
         }
         ("contra", "player" | "bill") => (ranger(0), 34.0),
         ("contra", "prone") => return Some((ranger(2), Vec2::new(33.0, 14.0 * 2.1))),
@@ -242,8 +246,6 @@ fn render_named(game: &str, name: &str) {
         && let Some(def) = tank_sprite(name)
     {
         render_sprite(&stem, def, Color::srgb(0.10, 0.10, 0.13));
-    } else if (game, name) == ("space", "powerup") {
-        render_sprite(&stem, &ss::POWERUP_P, Color::srgb(0.03, 0.05, 0.10));
     } else {
         eprintln!("未知 {game} 精灵 {name}");
     }

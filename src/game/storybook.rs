@@ -211,8 +211,17 @@ impl StoryArt {
         }
     }
     pub fn cover(&self, kind: GameKind, size: f32) -> Option<Sprite> {
-        if let Some(index) = collection::rush_cover(kind) {
-            return Some(self.collection.rush(index, Vec2::splat(size)));
+        if let Some((sheet, index)) = collection::adventure_cover(kind) {
+            return Some(match sheet {
+                collection::Sheet::Rally => self.collection.racer(index, size),
+                collection::Sheet::Heroes => self.collection.hero(index, size),
+                collection::Sheet::Roles => self.collection.role(index, size),
+                collection::Sheet::Mine => self.collection.mine(index, size),
+                collection::Sheet::Explorers => self.collection.explorer_art(index, size),
+            });
+        }
+        if let Some(index) = collection::island_cover(kind) {
+            return Some(self.collection.islander(index, size));
         }
         if let Some(index) = collection::token_cover(kind) {
             return Some(self.collection.token(index, size));
@@ -236,12 +245,24 @@ impl StoryArt {
     }
     pub fn scene(&self, kind: GameKind, size: Vec2) -> Sprite {
         let handle = match kind {
-            GameKind::SpaceShooter => &self.collection.cosmos,
+            GameKind::Escort => return self.collection.voyage(2, size),
+            GameKind::Ninja => return self.collection.workshop(0, size),
+            GameKind::Knight => return self.collection.realm(0, size),
+            GameKind::Mage => return self.collection.realm(1, size),
+            GameKind::Dragon => return self.collection.realm(2, size),
+
             GameKind::BubbleBobble => &self.collection.lagoon,
             GameKind::Contra => &self.collection.jungle,
             GameKind::Tank => &self.meadow,
-            GameKind::SuperMario | GameKind::Runner => return self.collection.horizon(1, size),
-            GameKind::Kart => return self.collection.horizon(3, size),
+            GameKind::Mine => return self.collection.horizon(2, size),
+            GameKind::SuperMario => return self.collection.horizon(1, size),
+            GameKind::Rally => return self.collection.coast(0, size),
+            GameKind::Brawl => return self.collection.coast(2, size),
+            GameKind::Dive => return self.collection.voyage(0, size),
+            GameKind::Glide => return self.collection.voyage(2, size),
+            GameKind::Ruins => return self.collection.island(0, size),
+            GameKind::Paint => return self.collection.island(1, size),
+            GameKind::Spirits => return self.collection.island(2, size),
             _ if cover_index(kind).is_some() => &self.meadow,
             _ => &self.collection.desk,
         };

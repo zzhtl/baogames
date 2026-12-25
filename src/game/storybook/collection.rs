@@ -5,12 +5,12 @@ use bevy::asset::uuid_handle;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 
+pub const ROLES: &[u8] = include_bytes!("../../../assets/storybook/collection/roles.png");
 pub const VEHICLES: &[u8] = include_bytes!("../../../assets/storybook/collection/vehicles.png");
 pub const PLATFORM: &[u8] = include_bytes!("../../../assets/storybook/collection/platform.png");
 pub const RANGERS: &[u8] = include_bytes!("../../../assets/storybook/collection/rangers.png");
 pub const TOKENS: &[u8] = include_bytes!("../../../assets/storybook/collection/tokens.png");
 const ALBUMS: &[u8] = include_bytes!("../../../assets/storybook/collection/albums.png");
-const RUSH: &[u8] = include_bytes!("../../../assets/storybook/collection/rush.png");
 
 // 角色会由开局、刷怪、复活等系统分别生成。固定图集句柄让所有入口共用一份材质。
 const VEHICLE_SHEET: Handle<Image> = uuid_handle!("d79f949b-f908-4c5d-9bd7-f0420e41adb9");
@@ -33,6 +33,12 @@ pub const TOKEN_NAMES: [&str; 24] = [
     "草莓", "花", "枫叶", "蝴蝶", "星", "橡果", "蘑菇", "贝壳", "龟", "月", "葡萄", "鱼", "日",
     "云", "雨", "雪", "风车", "火", "浪", "山", "船", "伞", "灯", "书",
 ];
+pub fn role_frame(index: usize) -> Rect {
+    let x = [0., 313., 630., 935., 1261.];
+    let y = [0., 303., 613., 930., 1247.];
+    let (col, row) = (index % 4, index / 4);
+    Rect::new(x[col], y[row], x[col + 1], y[row + 1])
+}
 pub fn frame(index: usize, cols: u32, pixels: u32) -> Rect {
     let start = Vec2::new(
         (index as u32 % cols * pixels) as f32,
@@ -63,7 +69,6 @@ pub(super) fn album_slot(kind: GameKind) -> Option<usize> {
     use GameKind::*;
     Some(match kind {
         Tank => 0,
-        SpaceShooter => 1,
         SuperMario => 2,
         Contra => 3,
         BubbleBobble => 4,
@@ -102,10 +107,37 @@ pub(super) fn token_cover(kind: GameKind) -> Option<usize> {
     })
 }
 
-pub(super) fn rush_cover(kind: GameKind) -> Option<usize> {
+#[derive(Clone, Copy)]
+pub(super) enum Sheet {
+    Rally,
+    Mine,
+    Explorers,
+    Roles,
+    Heroes,
+}
+
+pub(super) fn adventure_cover(kind: GameKind) -> Option<(Sheet, usize)> {
+    Some(match kind {
+        GameKind::Rally => (Sheet::Rally, 6),
+        GameKind::Escort => (Sheet::Roles, 0),
+        GameKind::Ninja => (Sheet::Roles, 4),
+        GameKind::Knight => (Sheet::Heroes, 0),
+        GameKind::Mage => (Sheet::Heroes, 4),
+        GameKind::Dragon => (Sheet::Heroes, 10),
+
+        GameKind::Mine => (Sheet::Mine, 0),
+        GameKind::Brawl => (Sheet::Explorers, 1),
+        GameKind::Dive => (Sheet::Explorers, 4),
+        GameKind::Glide => (Sheet::Explorers, 9),
+        _ => return None,
+    })
+}
+
+pub(super) fn island_cover(kind: GameKind) -> Option<usize> {
     match kind {
-        GameKind::Runner => Some(15),
-        GameKind::Kart => Some(14),
+        GameKind::Ruins => Some(8),
+        GameKind::Spirits => Some(1),
+        GameKind::Paint => Some(15),
         _ => None,
     }
 }
@@ -115,11 +147,20 @@ pub(in crate::game) struct CollectionArt {
     forms: Handle<Image>,
     albums: Handle<Image>,
     tokens: Handle<Image>,
-    rush: Handle<Image>,
+    mine: Handle<Image>,
+    voyages: Handle<Image>,
+    islanders: Handle<Image>,
+    islands: Handle<Image>,
+    explorers: Handle<Image>,
+    fleet: Handle<Image>,
+    coasts: Handle<Image>,
     tools: Handle<Image>,
     cards: [Handle<Image>; 3],
     pub desk: Handle<Image>,
-    pub cosmos: Handle<Image>,
+    heroes: Handle<Image>,
+    realms: Handle<Image>,
+    roles: Handle<Image>,
+    workshops: Handle<Image>,
     pub lagoon: Handle<Image>,
     pub jungle: Handle<Image>,
     earth: Handle<Image>,
@@ -144,14 +185,51 @@ impl CollectionArt {
             cards: std::array::from_fn(|state| texture(world, card_paper(state).into())),
             albums: embedded(world, ALBUMS),
             tokens: embedded(world, TOKENS),
-            rush: embedded(world, RUSH),
+            mine: embedded(
+                world,
+                include_bytes!("../../../assets/storybook/collection/mine.png"),
+            ),
+            voyages: embedded(
+                world,
+                include_bytes!("../../../assets/storybook/collection/voyages.png"),
+            ),
+            explorers: embedded(
+                world,
+                include_bytes!("../../../assets/storybook/collection/explorers.png"),
+            ),
+            fleet: embedded(
+                world,
+                include_bytes!("../../../assets/storybook/collection/fleet.png"),
+            ),
+            coasts: embedded(
+                world,
+                include_bytes!("../../../assets/storybook/collection/coasts.png"),
+            ),
+
+            islanders: embedded(
+                world,
+                include_bytes!("../../../assets/storybook/collection/islanders.png"),
+            ),
+            islands: embedded(
+                world,
+                include_bytes!("../../../assets/storybook/collection/islands.png"),
+            ),
             desk: embedded(
                 world,
                 include_bytes!("../../../assets/storybook/collection/atelier.jpg"),
             ),
-            cosmos: embedded(
+            heroes: embedded(
                 world,
-                include_bytes!("../../../assets/storybook/collection/cosmos.jpg"),
+                include_bytes!("../../../assets/storybook/collection/heroes.png"),
+            ),
+            realms: embedded(
+                world,
+                include_bytes!("../../../assets/storybook/collection/realms.png"),
+            ),
+            roles: embedded(world, ROLES),
+            workshops: embedded(
+                world,
+                include_bytes!("../../../assets/storybook/collection/workshops.png"),
             ),
             lagoon: embedded(
                 world,
@@ -208,12 +286,96 @@ impl CollectionArt {
     pub fn token(&self, index: usize, size: f32) -> Sprite {
         Self::sticker(&self.tokens, index, 6, 120, Vec2::splat(size))
     }
-    pub fn rush(&self, index: usize, size: Vec2) -> Sprite {
-        let side = 1254.0 / 4.0;
-        let origin = Vec2::new((index % 4) as f32, (index / 4) as f32) * side;
+    pub fn mine(&self, index: usize, size: f32) -> Sprite {
+        let mut rect = frame(index, 3, 512);
+        if index == 1 {
+            rect.max.x = 1055.;
+        }
+        if index == 2 {
+            rect.min.x = 1060.;
+        }
         Sprite {
-            rect: Some(Rect::from_corners(origin + 2.0, origin + (side - 2.0))),
-            ..StoryArt::picture(&self.rush, size)
+            rect: Some(rect),
+            ..StoryArt::picture(&self.mine, Vec2::splat(size))
+        }
+    }
+    pub fn hero(&self, index: usize, size: f32) -> Sprite {
+        let x = [0., 313., 628., 935., 1254.];
+        let y = [0., 303., 626., 948., 1254.];
+        let (col, row) = (index % 4, index / 4);
+        Sprite {
+            rect: Some(Rect::new(x[col], y[row], x[col + 1], y[row + 1])),
+            ..StoryArt::picture(&self.heroes, Vec2::splat(size))
+        }
+    }
+    pub fn realm(&self, index: usize, size: Vec2) -> Sprite {
+        Self::landscape(&self.realms, index, size)
+    }
+    pub fn role(&self, index: usize, size: f32) -> Sprite {
+        Sprite {
+            rect: Some(role_frame(index)),
+            ..StoryArt::picture(&self.roles, Vec2::splat(size))
+        }
+    }
+    pub fn workshop(&self, index: usize, size: Vec2) -> Sprite {
+        Self::landscape(&self.workshops, index, size)
+    }
+    pub fn voyage(&self, index: usize, size: Vec2) -> Sprite {
+        Self::landscape(&self.voyages, index, size)
+    }
+    pub fn islander(&self, index: usize, size: f32) -> Sprite {
+        // 各行的分隔线略有偏移，避开相邻格子的剑尖、龙角等。
+        let row = index / 4;
+        let col = index % 4;
+        let x = [
+            [0., 307., 623., 937., 1254.],
+            [0., 309., 622., 940., 1254.],
+            [0., 327., 635., 937., 1254.],
+            [0., 309., 629., 932., 1254.],
+        ][row];
+        let y = [0., 306., 613., 930., 1254.];
+        Sprite {
+            rect: Some(Rect::new(x[col], y[row], x[col + 1], y[row + 1])),
+            ..StoryArt::picture(&self.islanders, Vec2::splat(size))
+        }
+    }
+    pub fn explorer_art(&self, index: usize, size: f32) -> Sprite {
+        let row = index / 4;
+        let col = index % 4;
+        let x = [0., 313., 631., 935., 1254.];
+        let y = [0., 314., 631., 945., 1254.];
+        Sprite {
+            rect: Some(Rect::new(x[col], y[row], x[col + 1], y[row + 1])),
+            ..StoryArt::picture(&self.explorers, Vec2::splat(size))
+        }
+    }
+    pub fn racer(&self, index: usize, size: f32) -> Sprite {
+        let mut rect = frame(index, 3, 418);
+        if index == 1 {
+            rect.max.x = 807.;
+        }
+        if index == 2 {
+            rect.min.x = 810.;
+        }
+        Sprite {
+            rect: Some(rect),
+            ..StoryArt::picture(&self.fleet, Vec2::splat(size))
+        }
+    }
+    pub fn island(&self, index: usize, size: Vec2) -> Sprite {
+        Self::landscape(&self.islands, index, size)
+    }
+    pub fn coast(&self, index: usize, size: Vec2) -> Sprite {
+        Self::landscape(&self.coasts, index, size)
+    }
+    fn landscape(sheet: &Handle<Image>, index: usize, size: Vec2) -> Sprite {
+        let origin = Vec2::new((index % 2) as f32 * 836., (index / 2) as f32 * 471.);
+        Sprite {
+            rect: Some(Rect::from_corners(
+                origin + 2.,
+                origin + Vec2::new(834., 468.),
+            )),
+            ..StoryArt::picture(sheet, size)
         }
     }
     pub fn vehicle(index: usize, size: Vec2) -> Sprite {
@@ -311,12 +473,14 @@ mod tests {
                     super::super::cover_index(kind),
                     album_slot(kind),
                     token_cover(kind),
-                    rush_cover(kind),
+                    adventure_cover(kind),
+                    island_cover(kind),
                 ) {
-                    (Some(slot), None, None, None) => (0, slot),
-                    (None, Some(slot), None, None) if slot < 23 => (1, slot),
-                    (None, None, Some(slot), None) if slot < TOKEN_NAMES.len() => (2, slot),
-                    (None, None, None, Some(slot @ 14..=15)) => (3, slot),
+                    (Some(slot), None, None, None, None) => (0, slot),
+                    (None, Some(slot), None, None, None) if slot < 23 => (1, slot),
+                    (None, None, Some(slot), None, None) if slot < TOKEN_NAMES.len() => (2, slot),
+                    (None, None, None, Some((sheet, slot)), None) => (5 + sheet as usize, slot),
+                    (None, None, None, None, Some(slot @ 0..16)) => (4, slot),
                     _ => panic!("封面映射有误 {kind:?}"),
                 }
             })

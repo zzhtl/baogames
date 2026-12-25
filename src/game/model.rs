@@ -6,11 +6,11 @@ use crate::common::constants::SAVE_FILE;
 use crate::common::settings::UserSettings;
 
 const SAVE_MAGIC: [u8; 4] = *b"BAOG";
-const SAVE_VERSION: u16 = 7;
+const SAVE_VERSION: u16 = 9;
 
-/// 经典占 0..8 和 38..40，益智占 8..26 和 32..38，棋类保持在 26..32。
+/// 经典占 0..8 和 38..50，益智占 8..26 和 32..38，棋类保持在 26..32。
 ///
-/// 顺序是**存档兼容性契约**：前 8 槽永远是原来的经典八款，新游戏只能往后追加。
+/// 新增游戏在末尾追加。替换游戏保留编号，旧存档迁移时重置对应进度。
 pub(super) const SAVE_SLOTS: usize = GameKind::ALL.len();
 
 /// 1.x 裸结构 `[u32;8] + [u8;8] + f32` 的精确长度。
@@ -181,7 +181,7 @@ impl AgeTier {
 pub(super) enum GameKind {
     Tank,
     BombMaze,
-    SpaceShooter,
+    Escort,
     SuperMario,
     Contra,
     BubbleBobble,
@@ -217,8 +217,18 @@ pub(super) enum GameKind {
     FishFocus,
     FruitSort,
     Shadows,
-    Runner,
-    Kart,
+    Mine,
+    Rally,
+    Ruins,
+    Spirits,
+    Paint,
+    Dive,
+    Glide,
+    Brawl,
+    Ninja,
+    Knight,
+    Mage,
+    Dragon,
 }
 
 impl GameKind {
@@ -226,14 +236,24 @@ impl GameKind {
     pub(super) const CLASSIC: &'static [GameKind] = &[
         GameKind::Tank,
         GameKind::BombMaze,
-        GameKind::SpaceShooter,
+        GameKind::Escort,
         GameKind::SuperMario,
         GameKind::Contra,
         GameKind::BubbleBobble,
         GameKind::MemoryMatch,
         GameKind::Sokoban,
-        GameKind::Runner,
-        GameKind::Kart,
+        GameKind::Mine,
+        GameKind::Rally,
+        GameKind::Ruins,
+        GameKind::Spirits,
+        GameKind::Paint,
+        GameKind::Dive,
+        GameKind::Glide,
+        GameKind::Brawl,
+        GameKind::Ninja,
+        GameKind::Knight,
+        GameKind::Mage,
+        GameKind::Dragon,
     ];
 
     /// 益智栏按大厅显示顺序排列，新增游戏的存档槽位在棋类之后。
@@ -277,7 +297,7 @@ impl GameKind {
     pub(super) const ALL: &'static [GameKind] = &[
         GameKind::Tank,
         GameKind::BombMaze,
-        GameKind::SpaceShooter,
+        GameKind::Escort,
         GameKind::SuperMario,
         GameKind::Contra,
         GameKind::BubbleBobble,
@@ -313,8 +333,18 @@ impl GameKind {
         GameKind::FishFocus,
         GameKind::FruitSort,
         GameKind::Shadows,
-        GameKind::Runner,
-        GameKind::Kart,
+        GameKind::Mine,
+        GameKind::Rally,
+        GameKind::Ruins,
+        GameKind::Spirits,
+        GameKind::Paint,
+        GameKind::Dive,
+        GameKind::Glide,
+        GameKind::Brawl,
+        GameKind::Ninja,
+        GameKind::Knight,
+        GameKind::Mage,
+        GameKind::Dragon,
     ];
 
     pub(super) const TRAINING: &[GameKind] = &[
@@ -340,7 +370,7 @@ impl GameKind {
         match self {
             GameKind::Tank => 0,
             GameKind::BombMaze => 1,
-            GameKind::SpaceShooter => 2,
+            GameKind::Escort => 2,
             GameKind::SuperMario => 3,
             GameKind::Contra => 4,
             GameKind::BubbleBobble => 5,
@@ -376,8 +406,18 @@ impl GameKind {
             GameKind::FishFocus => 35,
             GameKind::FruitSort => 36,
             GameKind::Shadows => 37,
-            GameKind::Runner => 38,
-            GameKind::Kart => 39,
+            GameKind::Mine => 38,
+            GameKind::Rally => 39,
+            GameKind::Ruins => 40,
+            GameKind::Spirits => 41,
+            GameKind::Paint => 42,
+            GameKind::Dive => 43,
+            GameKind::Glide => 44,
+            GameKind::Brawl => 45,
+            GameKind::Ninja => 46,
+            GameKind::Knight => 47,
+            GameKind::Mage => 48,
+            GameKind::Dragon => 49,
         }
     }
 
@@ -395,7 +435,7 @@ impl GameKind {
         match self {
             GameKind::Tank => "1 坦克大战",
             GameKind::BombMaze => "2 炸弹迷宫",
-            GameKind::SpaceShooter => "3 太空射击",
+            GameKind::Escort => "3 云港护航",
             GameKind::SuperMario => "4 超级玛丽",
             GameKind::Contra => "5 魂斗罗",
             GameKind::BubbleBobble => "6 泡泡龙",
@@ -431,8 +471,18 @@ impl GameKind {
             GameKind::FishFocus => "36 金圈小鱼",
             GameKind::FruitSort => "37 森林分篮",
             GameKind::Shadows => "38 影子拼拼",
-            GameKind::Runner => "39 小熊猫快跑",
-            GameKind::Kart => "40 山谷飞车",
+            GameKind::Mine => "39 矿洞大逃亡",
+            GameKind::Rally => "40 飞翼拉力赛",
+            GameKind::Ruins => "41 风铃遗迹",
+            GameKind::Spirits => "42 星灵对决",
+            GameKind::Paint => "43 彩墨派对",
+            GameKind::Brawl => "46 浮岛拳王",
+            GameKind::Dive => "44 深海探宝",
+            GameKind::Glide => "45 云海滑翔",
+            GameKind::Ninja => "47 月影忍者",
+            GameKind::Knight => "48 银盾骑士",
+            GameKind::Mage => "49 星塔法师",
+            GameKind::Dragon => "50 驯龙山谷",
         }
     }
 
@@ -440,7 +490,7 @@ impl GameKind {
         match self {
             GameKind::Tank => "保护基地，击败所有小坦克",
             GameKind::BombMaze => "炸砖开路，点亮灯台，打开拱门",
-            GameKind::SpaceShooter => "驾驶战机击落敌机，挑战关底 BOSS",
+            GameKind::Escort => "拦截机械蜂，护送邮政飞艇穿过云港",
             GameKind::SuperMario => "丢橡果，扔龟壳，吃花连发火球！",
             GameKind::Contra => "8 方向射击，吃道具，击破要塞 BOSS",
             GameKind::BubbleBobble => "瞄准三连同色，清空所有泡泡！",
@@ -476,15 +526,43 @@ impl GameKind {
             GameKind::FishFocus => "别被鱼群带跑，找出金圈小鱼的方向",
             GameKind::FruitSort => "把相同的宝贝装满一篮，试试借用空篮",
             GameKind::Shadows => "看看叠在一起的影子，找出藏着的图案",
-            GameKind::Runner => "跟着星星跑，捡风车吸星，借蝴蝶飞过障碍",
-            GameKind::Kart => "漂移过弯，避开落石，用道具超越对手",
+            GameKind::Mine => "跳过断轨，钻开矿墙，带着蓝宝石逃出矿洞",
+            GameKind::Rally => "跃上跳台，滑翔穿环，抄近道冲过终点",
+            GameKind::Ruins => "按序敲响风铃，穿过守卫把风带回山谷",
+            GameKind::Spirits => "轮换三只星灵，化解重击，唤醒月湖守护者",
+            GameKind::Paint => "和粉队抢地盘，倒计时结束时青色更多就赢",
+            GameKind::Brawl => "跳上浮台，连拳把对手击出擂台",
+            GameKind::Dive => "潜到海底打开宝箱，补足氧气返回小船",
+            GameKind::Glide => "借上升气流穿金环，滑翔到终点",
+            GameKind::Ninja => "绕过守卫的灯光，取走秘卷再逃出庭院",
+            GameKind::Knight => "迎击守门武士，架盾反击，穿过城堡大门",
+            GameKind::Mage => "切换三路施法，冻住怪物，守住星塔",
+            GameKind::Dragon => "喂养幼龙，指挥它破开牢笼，救出伙伴",
         }
+    }
+
+    pub(super) const fn is_adventure(self) -> bool {
+        matches!(
+            self,
+            Self::Escort
+                | Self::Mine
+                | Self::Ruins
+                | Self::Spirits
+                | Self::Paint
+                | Self::Dive
+                | Self::Glide
+                | Self::Brawl
+                | Self::Ninja
+                | Self::Knight
+                | Self::Mage
+                | Self::Dragon
+        )
     }
 
     pub(super) const fn max_level(self) -> u8 {
         match self {
             GameKind::SuperMario => 4,
-            GameKind::Runner | GameKind::Kart => 20,
+            GameKind::Mine | GameKind::Rally => 20,
             Self::Xiangqi
             | Self::Go
             | Self::Junqi
@@ -671,22 +749,9 @@ impl SaveData {
         {
             let mut data = match header.version {
                 SAVE_VERSION => bincode::deserialize::<SaveEnvelope>(bytes).ok()?.data,
-                6 => {
-                    let old = bincode::deserialize::<SaveEnvelope<SaveData<38>>>(bytes)
-                        .ok()?
-                        .data;
-                    let mut data = Self {
-                        settings: old.settings,
-                        age_tier: old.age_tier,
-                        board_mode: old.board_mode,
-                        difficulty: old.difficulty,
-                        ..Self::default()
-                    };
-                    data.high_scores[..38].copy_from_slice(&old.high_scores);
-                    data.unlocked_levels[..38].copy_from_slice(&old.unlocked_levels);
-                    data.selected_levels[..38].copy_from_slice(&old.selected_levels);
-                    data
-                }
+                8 => Self::expand_slots::<43>(bytes)?,
+                7 => Self::expand_slots::<40>(bytes)?,
+                6 => Self::expand_slots::<38>(bytes)?,
                 5 => {
                     let old = bincode::deserialize::<SaveEnvelope<SaveDataV5>>(bytes)
                         .ok()?
@@ -722,6 +787,9 @@ impl SaveData {
                 // 未知版本（含从更新的构建降级回来）明确拒绝，宁可回默认档也不猜。
                 _ => return None,
             };
+            if header.version <= 8 {
+                data.clear_replaced_games();
+            }
             data.sanitize();
             return Some(data);
         }
@@ -729,10 +797,38 @@ impl SaveData {
             && let Ok(legacy) = bincode::deserialize::<LegacySaveData>(bytes)
         {
             let mut data = Self::migrate_legacy(legacy);
+            data.clear_replaced_games();
             data.sanitize();
             return Some(data);
         }
         None
+    }
+
+    // v9 保留旧编号，但三个新玩法的计分和关卡与原版不通用。
+    fn clear_replaced_games(&mut self) {
+        for kind in [GameKind::Escort, GameKind::Mine, GameKind::Rally] {
+            let i = kind.index();
+            self.high_scores[i] = 0;
+            self.unlocked_levels[i] = 1;
+            self.selected_levels[i] = 1;
+        }
+    }
+
+    fn expand_slots<const N: usize>(bytes: &[u8]) -> Option<Self> {
+        let old = bincode::deserialize::<SaveEnvelope<SaveData<N>>>(bytes)
+            .ok()?
+            .data;
+        let mut data = Self {
+            settings: old.settings,
+            age_tier: old.age_tier,
+            board_mode: old.board_mode,
+            difficulty: old.difficulty,
+            ..Self::default()
+        };
+        data.high_scores[..N].copy_from_slice(&old.high_scores);
+        data.unlocked_levels[..N].copy_from_slice(&old.unlocked_levels);
+        data.selected_levels[..N].copy_from_slice(&old.selected_levels);
+        Some(data)
     }
 
     fn migrate_v3(old: SaveDataV3) -> Self {
@@ -830,7 +926,7 @@ mod save_tests {
         };
         let bytes = bincode::serialize(&legacy).expect("legacy test data should serialize");
         let migrated = SaveData::decode(&bytes).expect("legacy save should migrate");
-        assert_eq!(&migrated.high_scores[..8], &[42u32; 8]);
+        assert_eq!(&migrated.high_scores[..8], &[42, 42, 0, 42, 42, 42, 42, 42]);
         assert_eq!(migrated.unlocked_levels[GameKind::SuperMario.index()], 3);
         assert_eq!(migrated.selected_levels[0], 3);
         assert_eq!(migrated.settings.music_volume, 0.4);
@@ -838,18 +934,27 @@ mod save_tests {
     }
 
     #[test]
-    fn current_envelope_round_trips_settings() {
+    fn current_envelope_round_trips_settings_and_all_50_slots() {
         let mut data = SaveData::default();
+        assert_eq!(SAVE_SLOTS, 50);
+        for (i, kind) in GameKind::ALL.iter().enumerate() {
+            data.high_scores[i] = i as u32 + 1;
+            data.unlocked_levels[i] = kind.max_level();
+            data.selected_levels[i] = kind.max_level();
+        }
         data.settings.display_mode = DisplayMode::Widescreen16x9;
         data.settings.gameplay_profile = GameplayProfile::Assist;
         data.age_tier = AgeTier::Senior;
         let envelope = SaveEnvelope {
             magic: SAVE_MAGIC,
             version: SAVE_VERSION,
-            data,
+            data: &data,
         };
         let bytes = bincode::serialize(&envelope).expect("save envelope should serialize");
         let decoded = SaveData::decode(&bytes).expect("current save should decode");
+        assert_eq!(decoded.high_scores, data.high_scores);
+        assert_eq!(decoded.unlocked_levels, data.unlocked_levels);
+        assert_eq!(decoded.selected_levels, data.selected_levels);
         assert_eq!(decoded.settings.display_mode, DisplayMode::Widescreen16x9);
         assert_eq!(decoded.settings.gameplay_profile, GameplayProfile::Assist);
         assert_eq!(decoded.age_tier, AgeTier::Senior);
@@ -858,7 +963,7 @@ mod save_tests {
     #[test]
     fn rush_levels_above_ten_survive_a_save_and_reload() {
         let mut data = SaveData::default();
-        for kind in [GameKind::Runner, GameKind::Kart] {
+        for kind in [GameKind::Mine, GameKind::Rally] {
             data.unlocked_levels[kind.index()] = 20;
             data.selected_levels[kind.index()] = 19;
         }
@@ -869,7 +974,7 @@ mod save_tests {
         })
         .unwrap();
         let loaded = SaveData::decode(&bytes).unwrap();
-        for kind in [GameKind::Runner, GameKind::Kart] {
+        for kind in [GameKind::Mine, GameKind::Rally] {
             assert_eq!(loaded.unlocked_levels[kind.index()], 20);
             assert_eq!(loaded.selected_levels[kind.index()], 19);
         }
@@ -906,9 +1011,14 @@ mod save_tests {
         };
         let bytes = bincode::serialize(&old).expect("v3 fixture");
         let migrated = SaveData::decode(&bytes).expect("v3 migration");
-        assert_eq!(&migrated.high_scores[..16], &old.data.high_scores);
-        assert_eq!(&migrated.unlocked_levels[..16], &[3; 16]);
-        assert_eq!(&migrated.selected_levels[..16], &[2; 16]);
+        for i in 0..16 {
+            assert_eq!(
+                migrated.high_scores[i],
+                if i == 2 { 0 } else { old.data.high_scores[i] }
+            );
+            assert_eq!(migrated.unlocked_levels[i], if i == 2 { 1 } else { 3 });
+            assert_eq!(migrated.selected_levels[i], if i == 2 { 1 } else { 2 });
+        }
         assert_eq!(&migrated.high_scores[16..], &[0; SAVE_SLOTS - 16]);
         assert_eq!(&migrated.unlocked_levels[16..], &[1; SAVE_SLOTS - 16]);
         assert_eq!(&migrated.selected_levels[16..], &[1; SAVE_SLOTS - 16]);
@@ -987,7 +1097,9 @@ mod save_tests {
         assert!(SaveData::decode(&bytes[..bytes.len() - 1]).is_none());
         let mut data = SaveData::decode(&bytes).unwrap();
         assert_eq!(&GameKind::ALL[26..32], GameKind::BOARD);
-        assert_eq!(&data.high_scores[..32], &scores);
+        let mut expected = scores;
+        expected[2] = 0;
+        assert_eq!(&data.high_scores[..32], &expected);
         assert_eq!((data.unlocked_levels[25], data.selected_levels[25]), (5, 3));
         assert_eq!(data.settings.music_volume, 0.25);
         assert_eq!(data.age_tier, AgeTier::Senior);
@@ -1014,7 +1126,7 @@ mod save_tests {
     }
 
     #[test]
-    fn v6_keeps_all_38_games_and_settings_and_rejects_wrong_lengths() {
+    fn v6_retains_unchanged_games_and_settings_and_rejects_wrong_lengths() {
         let scores: Vec<u32> = (100..138).collect();
         let encode = |levels: usize| {
             bincode::serialize(&SaveEnvelope {
@@ -1035,21 +1147,96 @@ mod save_tests {
         assert!(SaveData::decode(&encode(37)).is_none());
         assert!(SaveData::decode(&encode(40)).is_none());
         let data = SaveData::decode(&encode(38)).unwrap();
-        assert_eq!(&data.high_scores[..38], &scores);
+        let mut expected = scores;
+        expected[2] = 0;
+        assert_eq!(&data.high_scores[..38], &expected);
         assert_eq!(GameKind::Shadows.index(), 37);
         assert_eq!((data.unlocked_levels[37], data.selected_levels[37]), (7, 5));
-        assert_eq!(&data.high_scores[38..], &[0, 0]);
-        assert_eq!(&data.unlocked_levels[38..], &[1, 1]);
-        assert_eq!(&data.selected_levels[38..], &[1, 1]);
+        assert_eq!(&data.high_scores[38..], &[0; SAVE_SLOTS - 38]);
+        assert_eq!(&data.unlocked_levels[38..], &[1; SAVE_SLOTS - 38]);
+        assert_eq!(&data.selected_levels[38..], &[1; SAVE_SLOTS - 38]);
         assert_eq!(data.age_tier, AgeTier::Senior);
         assert_eq!(data.board_mode, BoardMode::Computer);
         assert_eq!(data.difficulty, Difficulty::Hard);
     }
 
     #[test]
+    fn v7_preserves_unchanged_games_and_settings() {
+        let mut old = SaveData::<40> {
+            high_scores: std::array::from_fn(|i| 100 + i as u32),
+            unlocked_levels: [1; 40],
+            selected_levels: [1; 40],
+            settings: UserSettings::default(),
+            age_tier: AgeTier::Senior,
+            board_mode: BoardMode::Local,
+            difficulty: Difficulty::Hard,
+        };
+        old.unlocked_levels[38..].fill(20);
+        old.selected_levels[38..].copy_from_slice(&[17, 19]);
+        old.settings.music_volume = 0.25;
+        let bytes = bincode::serialize(&SaveEnvelope {
+            magic: SAVE_MAGIC,
+            version: 7,
+            data: &old,
+        })
+        .unwrap();
+        assert!(SaveData::decode(&bytes[..bytes.len() - 1]).is_none());
+        let data = SaveData::decode(&bytes).unwrap();
+        assert_eq!(GameKind::Rally.index(), 39);
+        old.high_scores[2] = 0;
+        assert_eq!(&data.high_scores[..38], &old.high_scores[..38]);
+        assert_eq!(&data.unlocked_levels[..38], &old.unlocked_levels[..38]);
+        assert_eq!(&data.selected_levels[..38], &old.selected_levels[..38]);
+        assert_eq!(&data.high_scores[38..], &[0; SAVE_SLOTS - 38]);
+        assert_eq!(&data.unlocked_levels[38..], &[1; SAVE_SLOTS - 38]);
+        assert_eq!(&data.selected_levels[38..], &[1; SAVE_SLOTS - 38]);
+        assert_eq!(data.settings.music_volume, 0.25);
+        assert_eq!(data.age_tier, AgeTier::Senior);
+        assert_eq!(data.board_mode, BoardMode::Local);
+        assert_eq!(data.difficulty, Difficulty::Hard);
+    }
+
+    #[test]
+    fn v8_replaces_only_the_three_retired_games_and_preserves_island_progress() {
+        let mut old = SaveData::<43> {
+            high_scores: std::array::from_fn(|i| 200 + i as u32),
+            unlocked_levels: [1; 43],
+            selected_levels: [1; 43],
+            settings: UserSettings::default(),
+            age_tier: AgeTier::Senior,
+            board_mode: BoardMode::Computer,
+            difficulty: Difficulty::Expert,
+        };
+        old.unlocked_levels[38..].copy_from_slice(&[20, 19, 8, 9, 10]);
+        old.selected_levels[38..].copy_from_slice(&[18, 15, 7, 5, 9]);
+        let bytes = bincode::serialize(&SaveEnvelope {
+            magic: SAVE_MAGIC,
+            version: 8,
+            data: &old,
+        })
+        .unwrap();
+        assert!(SaveData::decode(&bytes[..bytes.len() - 1]).is_none());
+        let data = SaveData::decode(&bytes).unwrap();
+        for i in 0..SAVE_SLOTS {
+            if i == 2 || i == 38 || i == 39 || i >= 43 {
+                assert_eq!(data.high_scores[i], 0);
+                assert_eq!(data.unlocked_levels[i], 1);
+                assert_eq!(data.selected_levels[i], 1);
+            } else {
+                assert_eq!(data.high_scores[i], old.high_scores[i]);
+                assert_eq!(data.unlocked_levels[i], old.unlocked_levels[i]);
+                assert_eq!(data.selected_levels[i], old.selected_levels[i]);
+            }
+        }
+        assert_eq!(data.age_tier, AgeTier::Senior);
+        assert_eq!(data.board_mode, BoardMode::Computer);
+        assert_eq!(data.difficulty, Difficulty::Expert);
+    }
+
+    #[test]
     fn v2_save_migrates_into_the_first_eight_slots() {
         let migrated = SaveData::decode(&v2_bytes(v2_sample())).expect("v2 save should migrate");
-        assert_eq!(&migrated.high_scores[..8], &[11, 22, 33, 44, 55, 66, 77, 88]);
+        assert_eq!(&migrated.high_scores[..8], &[11, 22, 0, 44, 55, 66, 77, 88]);
         assert_eq!(&migrated.high_scores[8..], &[0u32; SAVE_SLOTS - 8]);
         // 新槽必须是「已解锁第 1 关」，不是 0 —— 0 会让卡带墙显示 0/10 且进不去。
         assert_eq!(&migrated.unlocked_levels[8..], &[1u8; SAVE_SLOTS - 8]);
@@ -1099,7 +1286,7 @@ mod save_tests {
             &[
                 GameKind::Tank,
                 GameKind::BombMaze,
-                GameKind::SpaceShooter,
+                GameKind::Escort,
                 GameKind::SuperMario,
                 GameKind::Contra,
                 GameKind::BubbleBobble,

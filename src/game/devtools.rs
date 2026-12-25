@@ -56,7 +56,7 @@ enum Step {
     CheckAge { toggled: bool },
     CheckState(AppState),
     CheckPaused(bool),
-    CheckRunner,
+    CheckMine,
     CheckRespawn,
     CheckBomb {
         lit: usize,
@@ -370,7 +370,7 @@ fn script_for(scene: &str) -> Option<Script> {
             s = s.click_world(-103.0, 234.0);
             s.0.push(Step::CheckState(AppState::Menu));
             s = s
-                .enter(GameKind::SpaceShooter, 1)
+                .enter(GameKind::Escort, 1)
                 .wait(5)
                 .key(KeyCode::Escape);
             s.0.push(Step::CheckState(AppState::Menu));
@@ -648,7 +648,7 @@ fn script_for(scene: &str) -> Option<Script> {
         "menu_mouse_play" => {
             let mut s = Script::default().goto_menu().wait(6).click(100.0, 218.0)
                 .click(120.0, 380.0).click(1000.0, 566.0).wait(20);
-            s.0.push(Step::CheckSelection(GameKind::SpaceShooter));
+            s.0.push(Step::CheckSelection(GameKind::Escort));
             s.0.push(Step::CheckState(AppState::Playing));
             s = s.tap(InputAction::Back).wait(6);
             s.0.push(Step::CheckState(AppState::Menu));
@@ -744,23 +744,18 @@ fn script_for(scene: &str) -> Option<Script> {
             .enter(GameKind::Balance, 1)
             .wait(8)
             .shot("collection_intro"),
-        "collection_runner_jump" => {
-            // 第十关的前三排分别在 3.5、5.2、6.9 秒。用键盘换道、鼠标跳跃和滑行。
+        "collection_mine_jump" => {
             let mut s = Script::default().goto_menu();
             s.0.push(Step::SetDisplay(DisplayMode::Widescreen16x9));
             s = s
-                .enter(GameKind::Runner, 10)
-                .wait(8)
-                .click_world(0., 160.)
-                .tap(InputAction::Left)
-                .wait(268)
-                .click_world(212., -237.)
-                .wait(20)
-                .shot("collection_runner_jump")
-                .wait(70)
-                .click_world(301., -237.)
-                .wait(50);
-            s.0.push(Step::CheckRunner);
+                .enter(GameKind::Mine, 1)
+                .tap(InputAction::Primary)
+                .wait(126)
+                .click_world(-180., -110.)
+                .wait(17)
+                .shot("collection_mine_jump")
+                .wait(27);
+            s.0.push(Step::CheckMine);
             s = s.tap(InputAction::Start);
             s.0.push(Step::CheckPaused(true));
             s = s.tap(InputAction::Start);
@@ -768,11 +763,11 @@ fn script_for(scene: &str) -> Option<Script> {
             s.0.push(Step::SetDisplay(DisplayMode::Classic4x3));
             s
         }
-        "collection_kart_wide" => {
+        "collection_rally_wide" => {
             let mut s = Script::default().goto_menu();
             s.0.push(Step::SetDisplay(DisplayMode::Widescreen16x9));
             s = s
-                .enter(GameKind::Kart, 20)
+                .enter(GameKind::Rally, 20)
                 .wait(8)
                 .tap(InputAction::Primary)
                 .wait(36)
@@ -780,18 +775,19 @@ fn script_for(scene: &str) -> Option<Script> {
                 .wait(45)
                 .tap(InputAction::Reset)
                 .wait(5)
-                .shot("collection_kart_wide");
+                .shot("collection_rally_wide");
             s.0.push(Step::SetDisplay(DisplayMode::Classic4x3));
             s
         }
         "game_bomb_maze" => game_scene(GameKind::BombMaze, "game_bomb_maze"),
-        "game_space_shooter" => {
+        "game_escort" => {
             let mut s = Script::default()
                 .goto_menu()
-                .enter(GameKind::SpaceShooter, 1)
-                .wait(170);
+                .enter(GameKind::Escort, 6)
+                .tap(InputAction::Primary)
+                .wait(122);
             s.0.push(Step::Press(InputAction::Primary));
-            s = s.wait(46).shot("game_space_shooter");
+            s = s.wait(26).shot("game_escort");
             s.0.push(Step::Release(InputAction::Primary));
             s
         }
@@ -849,46 +845,105 @@ fn script_for(scene: &str) -> Option<Script> {
         "game_bubble" => game_scene(GameKind::BubbleBobble, "game_bubble"),
         "game_memory" => game_scene(GameKind::MemoryMatch, "game_memory"),
         "game_sokoban" => game_scene(GameKind::Sokoban, "game_sokoban"),
-        "game_runner" => Script::default()
+        "game_mine" => Script::default()
             .goto_menu()
-            .enter(GameKind::Runner, 1)
-            .wait(6)
+            .enter(GameKind::Mine, 1)
             .tap(InputAction::Primary)
-            .wait(62)
-            .click_world(-165., -140.)
-            .wait(18)
-            .shot("game_runner"),
-        "game_kart" | "collection_kart_frost" => {
+            .wait(72)
+            .shot("game_mine"),
+        "game_dive" => Script::default()
+            .goto_menu()
+            .enter(GameKind::Dive, 8)
+            .tap(InputAction::Primary)
+            .wait(35)
+            .tap(InputAction::Secondary)
+            .wait(8)
+            .shot("game_dive"),
+        "game_glide" => {
             let mut s = Script::default()
                 .goto_menu()
-                .enter(GameKind::Kart, 1)
-                .wait(6)
-                .click_world(0., 160.)
-                .wait(104);
+                .enter(GameKind::Glide, 7)
+                .tap(InputAction::Primary)
+                .wait(27);
             s.0.extend([
-                Step::Press(InputAction::Right),
                 Step::Press(InputAction::Primary),
-                Step::Wait(15),
-            ]);
-            s = if scene == "game_kart" {
-                s.shot("game_kart")
-            } else {
-                s.wait(21)
-            };
-            s.0.extend([
-                Step::Release(InputAction::Right),
+                Step::Wait(37),
                 Step::Release(InputAction::Primary),
             ]);
-            if scene == "collection_kart_frost" {
-                // 第一弯沿中线吃到雪花，点道具后应看到对手和计时提示同时变化。
-                s = s
-                    .wait(29)
-                    .click_world(212., -237.)
-                    .wait(10)
-                    .shot("collection_kart_frost");
-            }
-            s
+            s.shot("game_glide")
         }
+        "game_brawl" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .enter(GameKind::Brawl, 6)
+                .tap(InputAction::Primary);
+            s.0.extend([
+                Step::Press(InputAction::Right),
+                Step::Wait(34),
+                Step::Release(InputAction::Right),
+            ]);
+            s.tap(InputAction::Primary).shot("game_brawl")
+        }
+        "game_ninja" => Script::default()
+            .goto_menu()
+            .enter(GameKind::Ninja, 8)
+            .click_world(0., -206.)
+            .click_world(-207., -138.)
+            .shot("game_ninja"),
+        "game_knight" => Script::default()
+            .goto_menu()
+            .enter(GameKind::Knight, 6)
+            .tap(InputAction::Primary)
+            .wait(120)
+            .tap(InputAction::Secondary)
+            .shot("game_knight"),
+        "game_mage" => Script::default()
+            .goto_menu()
+            .enter(GameKind::Mage, 9)
+            .tap(InputAction::Primary)
+            .wait(145)
+            .tap(InputAction::Up)
+            .tap(InputAction::Primary)
+            .wait(6)
+            .shot("game_mage"),
+        "game_dragon" => Script::default()
+            .goto_menu()
+            .enter(GameKind::Dragon, 9)
+            .tap(InputAction::Primary)
+            .wait(18)
+            .shot("game_dragon"),
+        "menu_classic_page3" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .wait(6)
+                .click(100., 218.)
+                .click(586., 218.)
+                .key(KeyCode::PageDown);
+            for (x, y, kind) in [
+                (120., 280., GameKind::Ninja),
+                (520., 280., GameKind::Knight),
+                (120., 380., GameKind::Mage),
+                (520., 380., GameKind::Dragon),
+            ] {
+                s = s.click(x, y);
+                s.0.push(Step::CheckSelection(kind));
+            }
+            s.shot("menu_classic_page3")
+        }
+        "game_rally" => Script::default()
+            .goto_menu()
+            .enter(GameKind::Rally, 1)
+            .click_world(0., 160.)
+            .wait(58)
+            .shot("game_rally"),
+        "collection_rally_glide" => Script::default()
+            .goto_menu()
+            .enter(GameKind::Rally, 1)
+            .tap(InputAction::Primary)
+            .wait(83)
+            .click_world(301., -237.)
+            .wait(58)
+            .shot("collection_rally_glide"),
         "menu_classic_page2" => {
             let mut s = Script::default()
                 .goto_menu()
@@ -896,10 +951,163 @@ fn script_for(scene: &str) -> Option<Script> {
                 .click(100., 218.)
                 .click(586., 218.)
                 .click(120., 280.);
-            s.0.push(Step::CheckSelection(GameKind::Runner));
+            s.0.push(Step::CheckSelection(GameKind::Mine));
             s = s.click(520., 280.);
-            s.0.push(Step::CheckSelection(GameKind::Kart));
+            s.0.push(Step::CheckSelection(GameKind::Rally));
+            for (x, y, kind) in [
+                (120., 380., GameKind::Ruins),
+                (120., 480., GameKind::Paint),
+                (520., 380., GameKind::Spirits),
+                (520., 480., GameKind::Dive),
+                (120., 568., GameKind::Glide),
+                (520., 568., GameKind::Brawl),
+            ] {
+                s = s.click(x, y);
+                s.0.push(Step::CheckSelection(kind));
+            }
             s.shot("menu_classic_page2")
+        }
+        "collection_ninja_win" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .enter(GameKind::Ninja, 1)
+                .tap(InputAction::Primary);
+            for _ in 0..4 {
+                s = s.tap(InputAction::Up);
+            }
+            // 第六步横穿灯光，前一步开启隐身，经过卷轴后继续走到拱门。
+            s = s.tap(InputAction::Right).tap(InputAction::Secondary);
+            for _ in 0..7 {
+                s = s.tap(InputAction::Right);
+            }
+            s.0.push(Step::CheckResult { won: true });
+            s = s
+                .shot("collection_ninja_win")
+                .click_world(91., -56.)
+                .wait(5);
+            s.0.push(Step::CheckSessionLevel(2));
+            s
+        }
+        "collection_dragon_win" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .enter(GameKind::Dragon, 1)
+                .click_world(0., -206.);
+            for (x, y, t) in [(-157., -105., 35), (-226., 115., 68), (248., -122., 150)] {
+                s.0.extend([
+                    Step::ClickWorld(Vec2::new(x, y)),
+                    Step::Wait(t),
+                    Step::ReleaseMouse,
+                    Step::Wait(2),
+                ]);
+            }
+            s = s.tap(InputAction::Secondary);
+            s.0.extend([
+                Step::ClickWorld(Vec2::new(257., 120.)),
+                Step::Wait(72),
+                Step::ReleaseMouse,
+                Step::CheckResult { won: true },
+            ]);
+            s.shot("collection_dragon_win")
+        }
+        "story_ruins" => game_scene(GameKind::Ruins, "story_ruins"),
+        "collection_ruins_win" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .enter(GameKind::Ruins, 1)
+                .click_world(0., -206.)
+                .tap(InputAction::Reset)
+                .tap(InputAction::Primary);
+            // 从中路敲第一口铃，再走上方绕开石柱，经过第二口铃后下行进门。
+            for (x, y, frames) in [
+                (0., 0., 85),
+                (0., 132., 43),
+                (264., 132., 85),
+                (264., 0., 44),
+            ] {
+                s.0.extend([
+                    Step::ClickWorld(Vec2::new(x, y)),
+                    Step::Wait(frames),
+                    Step::ReleaseMouse,
+                    Step::Wait(2),
+                ]);
+            }
+            s.0.push(Step::CheckResult { won: true });
+            s.shot("collection_ruins_win")
+        }
+        "game_ruins" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .enter(GameKind::Ruins, 7)
+                .tap(InputAction::Primary);
+            s.0.extend([
+                Step::Press(InputAction::Primary),
+                Step::Press(InputAction::Right),
+                Step::Wait(24),
+                Step::Release(InputAction::Right),
+                Step::Release(InputAction::Primary),
+            ]);
+            s.shot("game_ruins")
+        }
+        "game_spirits" => Script::default()
+            .goto_menu()
+            .enter(GameKind::Spirits, 1)
+            .click_world(0., -206.)
+            .wait(6)
+            .shot("game_spirits"),
+        "collection_spirits_win" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .enter(GameKind::Spirits, 1)
+                .tap(InputAction::Primary)
+                .click_world(-256., -194.)
+                .wait(50)
+                .tap(InputAction::Primary)
+                .wait(50)
+                .tap(InputAction::Primary)
+                .wait(50);
+            s.0.push(Step::CheckResult { won: true });
+            s = s
+                .shot("collection_spirits_win")
+                .tap(InputAction::Start)
+                .wait(5);
+            s.0.push(Step::CheckSessionLevel(2));
+            s
+        }
+        "collection_spirits_wide" => {
+            let mut s = Script::default().goto_menu();
+            s.0.push(Step::SetDisplay(DisplayMode::Widescreen16x9));
+            s = s
+                .enter(GameKind::Spirits, 10)
+                .tap(InputAction::Primary)
+                .tap(InputAction::Secondary)
+                .tap(InputAction::Primary)
+                .wait(50)
+                .tap(InputAction::Right)
+                .shot("collection_spirits_wide");
+            s.0.push(Step::SetDisplay(DisplayMode::Classic4x3));
+            s
+        }
+        "game_paint" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .enter(GameKind::Paint, 3)
+                .tap(InputAction::Primary)
+                .tap(InputAction::Start);
+            s.0.push(Step::CheckPaused(true));
+            s = s.tap(InputAction::Start);
+            s.0.extend([
+                Step::CheckPaused(false),
+                Step::Press(InputAction::Primary),
+                Step::Press(InputAction::Right),
+                Step::Wait(71),
+                Step::Release(InputAction::Right),
+                Step::Press(InputAction::Up),
+                Step::Wait(32),
+                Step::Release(InputAction::Up),
+                Step::Release(InputAction::Primary),
+            ]);
+            s.tap(InputAction::Secondary).wait(8).shot("game_paint")
         }
         "game_schulte" => game_scene(GameKind::Schulte, "game_schulte"),
         "game_stroop" => game_scene(GameKind::Stroop, "game_stroop"),
@@ -1069,7 +1277,7 @@ fn script_for(scene: &str) -> Option<Script> {
 
 const COLLECTION_SCENES: &[&str] = &[
     "game_tank",
-    "game_space_shooter",
+    "game_escort",
     "game_super_mario",
     "game_contra",
     "game_bubble",
@@ -1097,14 +1305,42 @@ const COLLECTION_SCENES: &[&str] = &[
     "game_fish_senior",
     "game_sort_senior",
     "game_shadows_senior",
-    "game_runner",
-    "game_kart",
+    "game_mine",
+    "game_dive",
+    "game_glide",
+    "game_brawl",
+    "game_ninja",
+    "game_knight",
+    "game_mage",
+    "game_dragon",
+    "menu_classic_page3",
+    "game_rally",
+    "game_ruins",
+    "game_spirits",
+    "game_paint",
 ];
 const ALL_SCENES: &[&str] = &[
     "menu_library",
     "menu_classic_page2",
-    "game_runner",
-    "game_kart",
+    "collection_ninja_win",
+    "collection_dragon_win",
+    "story_ruins",
+    "game_ruins",
+    "game_spirits",
+    "game_paint",
+    "collection_ruins_win",
+    "collection_spirits_win",
+    "collection_spirits_wide",
+    "game_mine",
+    "game_dive",
+    "game_glide",
+    "game_brawl",
+    "game_ninja",
+    "game_knight",
+    "game_mage",
+    "game_dragon",
+    "menu_classic_page3",
+    "game_rally",
     "menu_stage",
     "menu_settings",
     "menu_controls",
@@ -1117,7 +1353,7 @@ const ALL_SCENES: &[&str] = &[
     "menu_mouse_settings",
     "game_tank",
     "game_bomb_maze",
-    "game_space_shooter",
+    "game_escort",
     "game_super_mario",
     "game_contra",
     "game_bubble",
@@ -1202,9 +1438,9 @@ const ALL_SCENES: &[&str] = &[
     "collection_ranger",
     "collection_bubbles",
     "collection_intro",
-    "collection_runner_jump",
-    "collection_kart_wide",
-    "collection_kart_frost",
+    "collection_mine_jump",
+    "collection_rally_wide",
+    "collection_rally_glide",
     "collection_mario_acorn",
     "collection_mario_carry",
     "collection_mario_combo",
@@ -1466,11 +1702,11 @@ fn drive_capture(
             Step::CheckPaused(paused) => {
                 assert_eq!(session.as_ref().expect("已进入对局").paused, *paused);
             }
-            Step::CheckRunner => {
-                let game = session.as_ref().expect("已进入跑酷");
-                assert_eq!(game.kind, GameKind::Runner);
-                assert_eq!(game.lives, 3, "换道、跳跃和滑行都应成功");
-                assert!(game.score >= 110 + 9 * 25, "已跑完前三排并收齐星星");
+            Step::CheckMine => {
+                let game = session.as_ref().expect("已进入矿洞");
+                assert_eq!(game.kind, GameKind::Mine);
+                assert_eq!(game.lives, 3);
+                assert!(game.score >= 230, "越过第一处缺口并收集宝石");
             }
             Step::CheckResult { won } => {
                 let result = session.as_ref().expect("result needs a session");
