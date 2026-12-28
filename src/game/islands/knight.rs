@@ -2,8 +2,8 @@ use super::{Controls, GameSession, SfxKind};
 
 pub(super) const CHAPTERS: [(&str, &str); 10] = [
     ("骑士试炼", "小獾接过银盾，击败守门武士后走到右边的大门。"),
-    ("回响大厅", "看见红色蓄力就举盾，挡下重击时可以反击。"),
-    ("守卫队长", "队长的盔甲更厚，趁他眩晕时连续挥剑。"),
+    ("回响大厅", "蓝光快蓄满时举盾，完美反击能打掉三点体力。"),
+    ("守卫队长", "蓝光举盾，红光后退！守卫露出破绽时才能伤到他。"),
     ("内城钟声", "钟声惊动了第二队守卫，别急着冲向大门。"),
     ("王城阶梯", "城中居民被困在山后，穿过石门寻找火山通道。"),
     ("火山前哨", "熔岩巨人把守通道。等它出拳前的一刻举盾。"),
@@ -22,12 +22,15 @@ pub(super) struct Knight {
     pub sword: u8,
     pub block: u8,
     pub windup: u8,
+    pub slam: bool,
+    pub parry: u8,
+    attacks: u8,
     pub stun: u8,
     pub hurt: u8,
 }
 impl Knight {
     pub fn new(level: u8) -> Self {
-        let hp = 3 + level / 2;
+        let hp = 4 + level / 2;
         Self {
             x: -202.,
             enemy: 159.,
@@ -37,11 +40,19 @@ impl Knight {
             sword: 0,
             block: 0,
             windup: 0,
+            slam: false,
+            parry: 0,
+            attacks: 0,
             stun: 0,
             hurt: 0,
         }
     }
+    pub fn reach(&self) -> f32 {
+        if self.slam { 163. } else { 135. }
+    }
+
     pub fn step(&mut self, c: Controls, s: &mut GameSession, _frame: u32) -> Option<SfxKind> {
+        self.parry = self.parry.saturating_sub(1);
         self.sword = self.sword.saturating_sub(1);
         self.block = self.block.saturating_sub(1);
         self.stun = self.stun.saturating_sub(1);
@@ -69,16 +80,21 @@ impl Knight {
             if self.windup > 0 {
                 self.windup -= 1;
                 if self.windup == 0 {
-                    if gap > 135. {
-                        self.stun = 24;
-                    } else if self.block > 23 {
-                        self.stun = 45;
-                        self.hp = self.hp.saturating_sub(2);
-                        s.score += 120;
+                    if gap > self.reach() {
+                        self.stun = if self.slam { 58 } else { 24 };
+                        self.block = 0;
+                        sound = Some(SfxKind::Jump);
+                    } else if !self.slam && self.block > 23 {
+                        let perfect = self.block >= 38;
+                        self.stun = if perfect { 54 } else { 39 };
+                        self.parry = 24;
+                        self.hp = self.hp.saturating_sub(if perfect { 3 } else { 2 });
+                        s.score += if perfect { 240 } else { 120 };
                         sound = Some(SfxKind::Powerup);
                     } else {
                         self.x = (self.x - 77.).max(-292.);
                         self.hurt = 25;
+                        self.enemy = (self.enemy + 69.).min(235.);
                         s.lives -= 1;
                         self.stun = 20;
                         sound = Some(SfxKind::Hit);
@@ -87,12 +103,19 @@ impl Knight {
             } else if gap > 108. {
                 self.enemy -= 1.5 + s.level as f32 * 0.12;
             } else {
-                self.windup = 42 - s.level;
+                // 红色重砸必须后撤，靠墙时保留普通格挡的解法。
+                self.slam = s.level >= 3 && self.attacks % 2 == 1 && self.enemy > -110.;
+                self.attacks = self.attacks.wrapping_add(1);
+                self.windup = if self.slam {
+                    64 - s.level
+                } else {
+                    49 - s.level
+                };
             }
         }
         if (c.held || c.primary) && self.sword == 0 && self.block <= 23 && self.hurt == 0 {
             self.sword = 20;
-            if gap <= 127. {
+            if gap <= 127. && (self.stun > 0 || s.level <= 2) {
                 self.hp = self.hp.saturating_sub(1);
                 s.score += 60;
                 sound = Some(SfxKind::Stomp);
@@ -105,12 +128,14 @@ impl Knight {
                 self.hp = self.max_hp;
                 self.enemy = 235.;
                 self.x = self.x.min(14.);
-                self.stun = 22;
+                self.stun = 0;
+                self.slam = false;
+                self.parry = 0;
             }
         }
         if s.lives == 0 {
             s.finished = true;
-            s.status = "看到红色提示，等敌人举起武器再架盾".into();
+            s.status = "蓝光举盾，红光后退，趁眩晕再挥剑".into();
         }
         sound
     }
@@ -122,6 +147,39 @@ mod tests {
     use crate::game::{islands::session, model::GameKind};
 
     #[test]
+    fn armor_needs_a_parry_and_a_red_slam_needs_distance() {
+        let mut k = Knight::new(7);
+        let mut s = session(GameKind::Knight, 7);
+        k.x = 61.;
+        k.step(
+            Controls {
+                held: true,
+                ..Default::default()
+            },
+            &mut s,
+            1,
+        );
+        assert_eq!(k.hp, k.max_hp);
+        k.windup = 1;
+        k.step(
+            Controls {
+                secondary: true,
+                ..Default::default()
+            },
+            &mut s,
+            2,
+        );
+        assert_eq!(k.hp, k.max_hp - 3);
+        assert_eq!(s.lives, 3);
+        k.stun = 0;
+        k.step(Default::default(), &mut s, 3);
+        assert!(k.slam);
+        k.windup = 1;
+        k.step(Default::default(), &mut s, 4);
+        assert_eq!(s.lives, 2);
+    }
+
+    #[test]
     fn counter_then_walk_through_every_gate() {
         for level in 1..=10 {
             let mut k = Knight::new(level);
@@ -129,9 +187,10 @@ mod tests {
             for f in 1..1600 {
                 k.step(
                     Controls {
-                        movement: bevy::prelude::Vec2::X,
+                        movement: bevy::prelude::Vec2::X
+                            * if k.slam && k.windup > 0 { -1. } else { 1. },
                         held: true,
-                        secondary: k.windup == 12,
+                        secondary: !k.slam && k.windup == 12,
                         ..Default::default()
                     },
                     &mut s,

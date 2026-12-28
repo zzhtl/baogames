@@ -1,6 +1,6 @@
 use super::{
-    CORAL, CREAM, Draw, GameSession, HONEY, MINT, NAVY, TileArt, dragon, escort, knight, mage,
-    ninja,
+    CORAL, CREAM, Draw, FIRE, GameSession, HONEY, ICE, Light, MINT, NAVY, TileArt, dragon, escort,
+    knight, mage, ninja,
 };
 use bevy::prelude::*;
 
@@ -14,14 +14,29 @@ impl Draw<'_> {
             cloud.color = Color::WHITE.with_alpha(0.45);
             (self.sprite)(cloud, Vec2::new(x, 160. * (i as f32 * 2.).cos()), -4., 0.);
         }
+        self.jet(g.pos - Vec2::X * 25., Vec2::X, 95., ICE);
         if g.shield > 255 {
-            self.disc(
-                Vec2::new(-273., 0.),
-                Vec2::new(186., 403.),
-                MINT.with_alpha(0.54),
-                0.,
-            );
-            self.disc(g.pos, Vec2::splat(94.), MINT.with_alpha(0.4), 0.);
+            self.ring(g.pos, 55., ICE, 4.1);
+            let barrier = Vec2::new(-278., 0.);
+            for (shape, size, tint) in [
+                (Light::Glow, Vec2::new(304., 553.), ICE.with_alpha(0.68)),
+                (Light::Ring, Vec2::new(227., 484.), MINT.with_alpha(0.68)),
+                (Light::Arc, Vec2::new(232., 494.), ICE),
+            ] {
+                (self.sprite)(atlas.light(shape, size, tint), barrier, 0., 0.);
+            }
+            for i in 0..8 {
+                let angle = self.t * 2. + i as f32 * std::f32::consts::FRAC_PI_4;
+                self.spark(
+                    barrier + Vec2::from_angle(angle) * Vec2::new(92., 196.),
+                    19.,
+                    CREAM,
+                );
+            }
+            if g.shield > 342 {
+                self.slash(g.pos, 56., 0., ICE);
+            }
+            self.glow(g.pos, 165., MINT, 0.);
         }
         (self.sprite)(atlas.role(1, 123.), Vec2::new(-278., bob), 1., 0.);
         let mut ship = atlas.role(0, 76.);
@@ -30,6 +45,7 @@ impl Draw<'_> {
         }
         (self.sprite)(ship, g.pos, 4., bob * 0.007);
         for &shot in &g.shots {
+            self.line(shot - Vec2::X * 42., shot + Vec2::X * 25., 32., FIRE, 2.9);
             self.disc(shot, Vec2::new(26., 10.), HONEY, 3.);
             self.disc(shot, Vec2::new(15., 5.), CREAM, 3.2);
         }
@@ -40,6 +56,13 @@ impl Draw<'_> {
             }
         }
         if g.left == 0 {
+            let rage = g.hp <= g.max_hp / 2;
+            self.glow(g.boss, 197., if rage { FIRE } else { HONEY }, 0.);
+            if g.volley <= 36 {
+                self.line(g.boss, g.aim, 14., CORAL, 1.);
+                self.ring(g.aim, 19. + g.volley as f32, FIRE, 4.1);
+                self.spark(g.boss - Vec2::X * 43., 88. - g.volley as f32, CREAM);
+            }
             (self.sprite)(atlas.role(3, 133.), g.boss, 2., 0.);
             self.meter(
                 g.boss + Vec2::Y * 69.,
@@ -47,6 +70,21 @@ impl Draw<'_> {
                 g.hp as f32 / g.max_hp as f32,
                 CORAL,
             );
+        }
+        for &(p, velocity) in &g.stingers {
+            self.line(p - velocity * 16., p + velocity * 3., 28., FIRE, 3.1);
+            self.disc(p, Vec2::splat(19.), FIRE, 3.2);
+            self.spark(p, 23., CREAM);
+        }
+        if let Some((p, t)) = g.impact {
+            self.burst(p, 48., 1. - t as f32 / 14., HONEY);
+        }
+        if g.reflect > 0 {
+            let target = g.boss - Vec2::X * 28.;
+            for (size, color) in [(85., ICE), (22., CREAM)] {
+                self.line(g.pos, target, size * g.reflect as f32 / 22., color, 4.2);
+            }
+            self.burst(target, 108., 1. - g.reflect as f32 / 22., ICE);
         }
         self.stats(&format!("护航体力 {}    {} 分", s.lives, s.score));
         let shield = if g.shield > 255 {
@@ -57,10 +95,14 @@ impl Draw<'_> {
             format!("屏障 {:.1} 秒", g.shield as f32 / 60.)
         };
         self.guide(
-            if g.left == 0 {
-                "集中火力击退蜂后！"
+            if g.reflect > 0 {
+                "完美反射！蜂后受到重创"
+            } else if g.left == 0 && g.volley <= 36 {
+                "已被锁定，离开红圈！"
+            } else if g.left == 0 {
+                "蜂刺靠近时开盾反弹！"
             } else {
-                "拦住机械蜂，守住左边的飞艇"
+                "击落机械蜂可加快护盾恢复"
             },
             &format!("按住 {} 射击    {shield}", self.primary),
         );
@@ -70,8 +112,10 @@ impl Draw<'_> {
         use ninja::{EXIT, STEP, center};
         let atlas = &self.art.collection;
         self.stats(&format!(
-            "体力 {}   隐身 {} 次   {} 步",
-            s.lives, g.smoke, g.turn
+            "体力 {}  隐身 {}  剩 {} 步",
+            s.lives,
+            g.smoke,
+            g.limit - g.turn
         ));
         for x in 0..9 {
             for y in 0..5 {
@@ -92,12 +136,23 @@ impl Draw<'_> {
                     0.,
                 );
                 if lit {
-                    self.disc(at, Vec2::splat(12.), HONEY, 0.);
+                    self.glow(at, 86., FIRE, 0.);
+                    self.spark(at, 20., CREAM);
+                } else if g.lit_at(p, g.turn + 1) {
+                    self.line(
+                        at + Vec2::new(-44., -26.),
+                        at + Vec2::new(44., -26.),
+                        17.,
+                        HONEY,
+                        0.,
+                    );
                 }
             }
         }
         for (i, &p) in g.guards.iter().enumerate() {
-            let dir = g.facing(i).as_vec2();
+            let dir = ninja::Ninja::facing(i, g.turn).as_vec2();
+            let end = (p + dir.as_ivec2() * 3).clamp(IVec2::ZERO, EXIT);
+            self.line(center(p), center(end), 31., CORAL, 0.2);
             let mut guard = atlas.role(5, 58.);
             guard.flip_x = dir.x < 0.;
             (self.sprite)(guard, center(p), 1., 0.);
@@ -111,7 +166,17 @@ impl Draw<'_> {
         for &p in &g.bushes {
             (self.sprite)(atlas.role(7, 59.), center(p), 1., 0.);
         }
-        let gate = if g.carrying {
+        if let Some(key) = g.key {
+            let at = center(key);
+            self.glow(at, 102., HONEY, 0.);
+            (self.sprite)(
+                self.art.tile(TileArt::Key, 51.),
+                at,
+                2.,
+                0.14 * (self.t * 4.).sin(),
+            );
+        }
+        let gate = if g.carrying && g.key.is_none() {
             TileArt::OpenGate
         } else {
             TileArt::ClosedGate
@@ -120,8 +185,16 @@ impl Draw<'_> {
         if !g.carrying {
             (self.sprite)(atlas.role(6, 57.), center(g.scroll), 2., 0.);
         }
+        if let Some((p, ticks)) = g.trail {
+            let fade = ticks as f32 / 12.;
+            let mut shadow = atlas.role(4, 58.);
+            shadow.color = ICE.with_alpha(fade * 0.54);
+            (self.sprite)(shadow, center(p), 2., 0.);
+            self.line(center(p), center(g.pos), 64., MINT.with_alpha(fade), 2.);
+        }
         let mut cat = atlas.role(4, 62.);
         if g.cloak {
+            self.ring(center(g.pos), 33., MINT, 3.);
             cat.color = Color::WHITE.with_alpha(0.73);
         }
         (self.sprite)(cat, center(g.pos), 4., 0.);
@@ -157,14 +230,49 @@ impl Draw<'_> {
         if g.hurt > 0 {
             hero.color = CORAL;
         }
-        (self.sprite)(hero, Vec2::new(g.x, y + 65.), 3., 0.);
+        let chest = Vec2::new(g.x, y + 65.);
+        if g.block > 23 {
+            self.glow(chest, 218., ICE, 1.);
+            self.slash(chest, 73., 0., ICE);
+        } else if g.sword > 8 {
+            self.slash(chest, 103., (g.sword as f32 - 15.) * 0.22, HONEY);
+        }
+        if g.parry > 0 {
+            self.burst(chest + Vec2::X * 63., 133., 1. - g.parry as f32 / 24., ICE);
+        } else if g.hurt > 0 {
+            self.burst(chest, 82., 1. - g.hurt as f32 / 25., FIRE);
+        }
+        let swing = (g.sword as f32 - 8.).max(0.) / 12.;
+        (self.sprite)(hero, chest + Vec2::X * swing * 12., 3., -swing * 0.14);
         if g.left > 0 {
             let size = if giant { 186. } else { 147. };
             self.shadow(Vec2::new(g.enemy, y), size * 0.85);
             let mut foe = atlas.hero(if giant { 7 } else { 3 }, size);
             foe.flip_x = true;
             if g.windup > 0 {
-                foe.color = CORAL;
+                let color = if g.slam { FIRE } else { ICE };
+                let reach = g.reach();
+                let warning = Vec2::new(g.enemy - reach * 0.5, y);
+                self.panel(warning, Vec2::new(reach, 13.), color, 0.6);
+                self.glow(Vec2::new(g.enemy, y + 73.), 304., color, 1.);
+                self.ring(
+                    Vec2::new(g.enemy, y + 73.),
+                    68. + g.windup as f32,
+                    color,
+                    1.2,
+                );
+                let total = if g.slam { 64 } else { 49 } - s.level;
+                self.meter(
+                    Vec2::Y * 99.,
+                    246.,
+                    1. - g.windup as f32 / total as f32,
+                    color,
+                );
+                foe.color = if g.slam {
+                    CORAL
+                } else {
+                    Color::srgb(0.63, 0.93, 1.)
+                };
             }
             (self.sprite)(
                 foe,
@@ -188,6 +296,12 @@ impl Draw<'_> {
         ));
         let hint = if g.left == 0 {
             "大门开了，向右走！"
+        } else if g.windup > 0 && g.slam {
+            if g.enemy - g.x > g.reach() {
+                "已脱离重砸范围"
+            } else {
+                "重砸破盾！向左退出红区"
+            }
         } else if g.windup > 0 && g.block > 23 + g.windup {
             "持盾等待反击"
         } else if g.windup > 0 && g.block >= g.windup {
@@ -195,7 +309,7 @@ impl Draw<'_> {
         } else if g.windup > 0 && g.windup <= 22 {
             "现在举盾！"
         } else if g.windup > 0 {
-            "敌人正在蓄力"
+            "蓝光蓄力，准备举盾"
         } else if g.stun > 0 {
             "守卫眩晕，抓紧反击！"
         } else {
@@ -204,7 +318,13 @@ impl Draw<'_> {
         self.panel(
             Vec2::Y * 134.,
             Vec2::new(277., 48.),
-            if g.windup > 0 { CORAL } else { NAVY },
+            if g.windup == 0 {
+                NAVY
+            } else if g.slam {
+                CORAL
+            } else {
+                ICE
+            },
             15.,
         );
         (self.text)(
@@ -214,7 +334,9 @@ impl Draw<'_> {
             if g.windup > 0 { NAVY } else { HONEY },
         );
         self.guide(
-            if g.block > 23 {
+            if g.parry > 0 && g.stun > 30 {
+                "格挡反击！"
+            } else if g.block > 23 {
                 "银盾已举起"
             } else if g.block > 0 {
                 "银盾冷却中"
@@ -229,7 +351,7 @@ impl Draw<'_> {
     }
 
     pub(super) fn mage(&mut self, g: &mage::Mage, s: &GameSession) {
-        use mage::{TOWER, lane_y};
+        use mage::{RUNE_X, TOWER, lane_y};
         let atlas = &self.art.collection;
         for lane in 0..3 {
             let y = lane_y(lane);
@@ -240,7 +362,57 @@ impl Draw<'_> {
             } else {
                 CREAM.with_alpha(0.30)
             };
-            self.panel(Vec2::new(33., y), Vec2::new(615., 79.), color, 0.);
+            self.panel(
+                Vec2::new(33., y),
+                Vec2::new(615., 79.),
+                NAVY.with_alpha(0.5),
+                -1.,
+            );
+            self.line(Vec2::new(-270., y), Vec2::new(340., y), 119., color, 0.);
+            let at = Vec2::new(RUNE_X, y);
+            let armed = g.runes[lane as usize];
+            let tint = if armed { ICE } else { CREAM.with_alpha(0.59) };
+            self.ring(at, 29., tint, 1.);
+            if armed {
+                self.glow(at, 129., ICE, 0.);
+                for i in 0..4 {
+                    self.spark(
+                        at + Vec2::from_angle(self.t * 4. + i as f32 * std::f32::consts::FRAC_PI_2)
+                            * 26.,
+                        23.,
+                        CREAM,
+                    );
+                }
+            }
+            (self.sprite)(
+                atlas.form(if armed { 7 } else { 1 }, Vec2::splat(21.), tint),
+                at,
+                1.,
+                self.t * f32::from(armed),
+            );
+            if let Some((row, t)) = g.blast
+                && row == lane
+            {
+                self.burst(at, 82., 1. - t as f32 / 26., ICE);
+                let mut p = at;
+                for i in 1..=12 {
+                    let q = Vec2::new(
+                        RUNE_X + i as f32 * 35.,
+                        y + 19. * (i as f32 * 4. + self.t * 39.).sin(),
+                    );
+                    let center = p.midpoint(q);
+                    for (width, ink) in [(41., ICE), (12., Color::WHITE)] {
+                        self.line(
+                            center + (p - q),
+                            center + (q - p),
+                            width * t as f32 / 26.,
+                            ink,
+                            4.5,
+                        );
+                    }
+                    p = q;
+                }
+            }
             let mut tower = atlas.hero(5, 96.);
             if g.hurt > 0 {
                 tower.color = CORAL;
@@ -260,6 +432,8 @@ impl Draw<'_> {
             sprite.flip_x = e.giant;
             if g.freeze > 0 {
                 sprite.color = Color::srgb(0.37, 0.86, 1.);
+                self.ring(at, 37., ICE, 3.);
+                self.spark(at + Vec2::new(22., 21.), 35., CREAM);
             }
             (self.sprite)(sprite, at, 2., 0.);
             if e.giant {
@@ -272,7 +446,10 @@ impl Draw<'_> {
             }
         }
         for &(x, lane) in &g.balls {
-            (self.sprite)(atlas.hero(12, 48.), Vec2::new(x, lane_y(lane)), 5., 0.);
+            let ball = Vec2::new(x, lane_y(lane));
+            self.line(ball - Vec2::X * 103., ball + Vec2::X * 13., 54., FIRE, 3.);
+            self.glow(ball, 95., HONEY, 4.);
+            (self.sprite)(atlas.hero(12, 48.), ball, 5., 0.);
         }
         self.stats(&format!(
             "城防 {}    法力 {}    敌人 {}",
@@ -283,11 +460,11 @@ impl Draw<'_> {
         self.meter(Vec2::new(34., 211.), 280., g.mana as f32 / 100., MINT);
         self.guide(
             if g.freeze > 0 {
-                "三路冰封，快发动攻击！"
+                "三路冰封！火球双倍伤害"
             } else if g.mana >= 60 {
-                "冰封就绪，可冻住三路敌人"
+                "左右布雷阵 35  ·  冰封 60"
             } else {
-                "命中敌人可以恢复法力"
+                "左右或点圆环布雷阵 35"
             },
             &format!(
                 "上下换路    {} 火球    {} 冰封",
@@ -310,10 +487,33 @@ impl Draw<'_> {
             (self.sprite)(atlas.hero(15, 53.), p, 1., 0.);
             (self.sprite)(atlas.hero(14, 85.), p, 2., 0.);
         }
+        for &p in &g.dropped {
+            self.ring(p, 29. + bob, HONEY, 2.);
+            self.glow(p, 110., HONEY, 1.);
+            (self.sprite)(atlas.hero(15, 49.), p, 3., 0.);
+        }
         for &(_, p) in &g.bats {
+            if g.carried > 0 {
+                self.glow(p, 83., CORAL, 2.);
+            }
             (self.sprite)(atlas.hero(6, 51.), p, 3., bob * 0.02);
         }
         if g.ally {
+            self.meter(
+                g.pos - Vec2::Y * 42.,
+                67.,
+                1. - g.breath as f32 / 74.,
+                HONEY,
+            );
+            if g.carried > 0 {
+                self.ring(EXIT, 54. + bob, MINT, 1.);
+            }
+            for i in 0..g.carried {
+                let angle = i as f32 * 2.094 + self.t * 2.5;
+                let pos = g.pos + Vec2::from_angle(angle) * 42.;
+                self.glow(pos, 59., HONEY, 4.);
+                (self.sprite)(atlas.hero(15, 35.), pos, 5.1, angle.sin() * 0.17);
+            }
             let mut pet = atlas.hero(10, 83.);
             pet.flip_x = g.left;
             (self.sprite)(
@@ -328,8 +528,9 @@ impl Draw<'_> {
         }
         if g.breath > 56 {
             let r = (74 - g.breath) as f32 * 6.;
+            self.burst(g.center, 112., r / 108., FIRE);
             for i in 0..8 {
-                let angle = i as f32 * std::f32::consts::FRAC_PI_4;
+                let angle = i as f32 * std::f32::consts::FRAC_PI_4 + r * 0.013;
                 (self.sprite)(
                     atlas.hero(12, 40.),
                     g.center + Vec2::from_angle(angle) * r,
@@ -340,20 +541,27 @@ impl Draw<'_> {
         }
         let mut hero = atlas.hero(8, 80.);
         hero.flip_x = g.left;
+        if self.t < 1. {
+            self.ring(g.pos, 43., MINT.with_alpha(1. - self.t), 4.);
+        }
         if g.hurt % 10 > 5 {
             hero.color = CORAL;
         }
         (self.sprite)(hero, g.pos, 5., 0.);
         self.stats(&format!(
-            "体力 {}    待采果 {}    木笼 {}",
+            "体力 {}    随行蛋 {}    木笼 {}",
             s.lives,
-            g.fruit.len(),
+            g.carried,
             g.cages.len()
         ));
         let hint = if !g.fruit.is_empty() {
             "捡起草地上的草莓"
         } else if !g.ally {
             "到左上角喂绿龙"
+        } else if !g.dropped.is_empty() {
+            "龙蛋掉了！去金圈捡回来"
+        } else if g.carried > 0 && !g.cages.is_empty() {
+            "送蛋回巢能回血，也可继续破笼"
         } else if g.cages.is_empty() {
             "回到右上角蓝龙身边！"
         } else if g.breath > 0 {

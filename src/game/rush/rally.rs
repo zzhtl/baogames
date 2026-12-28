@@ -19,6 +19,9 @@ pub(super) struct Rally {
     pub wings: f32,
     pub hop: f32,
     pub rings: u32,
+    pub draft: f32,
+    pub roll: Option<f32>,
+    pub tricks: u32,
     pub rivals: [f32; 3],
 }
 
@@ -40,6 +43,9 @@ impl Rally {
             wings: 0.,
             hop: 0.,
             rings: 0,
+            draft: 0.,
+            roll: None,
+            tricks: 0,
             rivals: [10., 21., 33.],
         }
     }
@@ -67,6 +73,7 @@ impl Rally {
     pub fn score(&self) -> u32 {
         (4 - self.rank() as u32) * 500
             + self.rings * 120
+            + self.tricks * 280
             + (self.finish() * 1.6 - self.time * 32.).max(0.) as u32
     }
 
@@ -122,8 +129,12 @@ impl Rally {
             ));
             sound = Some(SfxKind::Powerup);
         }
-        if input.primary && self.hop == 0. && self.wings == 0. {
-            self.hop = 0.78;
+        if input.primary && self.hop == 0. && self.roll.is_none() {
+            if self.wings == 0. {
+                self.hop = 0.78;
+            } else {
+                self.roll = Some(0.);
+            }
             sound = Some(SfxKind::Jump);
         }
         let turn = self.turn(self.distance);
@@ -141,6 +152,21 @@ impl Rally {
             self.drift = (self.drift + dt).min(1.25);
         }
 
+        // 跟车蓄力，脱离尾流才喷射；刹车、撞车和驶出路面会打断蓄力。
+        let drafting = self.rivals.iter().enumerate().any(|(i, at)| {
+            (0.0..23.).contains(&(at - self.distance)) && (self.x - self.rival_x(i)).abs() < 0.26
+        });
+        if rough || input.brake || self.impact > 0. || self.wings > 0. {
+            self.draft = 0.;
+        } else if drafting {
+            self.draft = (self.draft + dt * 1.75).min(1.);
+        } else if self.draft >= 1. {
+            self.boost = self.boost.max(1.85);
+            self.draft = 0.;
+            sound = Some(SfxKind::Powerup);
+        } else {
+            self.draft = (self.draft - dt).max(0.);
+        }
         let top = if input.brake {
             13.
         } else if rough {
@@ -164,8 +190,24 @@ impl Rally {
         let before = self.distance;
         self.distance = (before + self.speed * dt).min(self.finish());
         let advanced = self.distance - before;
-        self.wings = (self.wings - advanced).max(0.);
         let elapsed = advanced / self.speed;
+        if let Some(progress) = &mut self.roll {
+            *progress = (*progress + self.wings.min(advanced) / 28.).min(1.);
+            if self.wings <= advanced {
+                if *progress >= 1. {
+                    self.tricks += 1;
+                    self.boost = self.boost.max(2.25);
+                    sound = Some(SfxKind::Powerup);
+                } else {
+                    self.impact = 0.65;
+                    self.boost = 0.;
+                    self.speed *= 0.55;
+                    sound = Some(SfxKind::Hit);
+                }
+                self.roll = None;
+            }
+        }
+        self.wings = (self.wings - advanced).max(0.);
         self.time += elapsed;
         let pulse = if self.using(Item::Pulse) { 0.48 } else { 1. };
         for (i, at) in self.rivals.iter_mut().enumerate() {
@@ -306,6 +348,46 @@ mod tests {
                 Item::Turbo => assert!(race.speed > 33.),
                 _ => unreachable!(),
             }
+        }
+    }
+
+    #[test]
+    fn a_charged_slipstream_releases_when_leaving_the_lane() {
+        let mut race = Rally::new(1);
+        race.speed = 33.;
+        race.time = 4.;
+        race.rivals = [148., 151., 12.];
+        for _ in 0..40 {
+            race.step(DT, Controls::default());
+        }
+        assert!(race.draft >= 1.);
+        assert_eq!(race.boost, 0.);
+        race.x = 0.66;
+        race.step(DT, Controls::default());
+        assert_eq!(race.draft, 0.);
+        assert!(race.boost > 1.);
+    }
+
+    #[test]
+    fn a_landing_trick_must_be_finished_before_touchdown() {
+        for (wings, success) in [(43., true), (6., false)] {
+            let mut race = Rally::new(1);
+            race.distance = 136. - wings;
+            race.speed = 42.;
+            race.wings = wings;
+            race.x = 0.65;
+            race.step(
+                DT,
+                Controls {
+                    primary: true,
+                    ..Default::default()
+                },
+            );
+            while race.wings > 0. {
+                race.step(DT, Controls::default());
+            }
+            assert_eq!(race.tricks, u32::from(success));
+            assert_eq!(race.impact > 0., !success);
         }
     }
 

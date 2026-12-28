@@ -3,9 +3,9 @@ use bevy::prelude::*;
 
 pub(super) const CHAPTERS: [(&str, &str); 10] = [
     ("初遇幼龙", "幼龙饿坏了。捡起草莓，送到它身边喂给它。"),
-    ("第一口龙息", "伙伴学会了喷火！带它走近木笼，救出同伴。"),
-    ("守笼的蝙蝠", "蝙蝠会扑向你。龙息可以同时赶走附近的蝙蝠。"),
-    ("双生幼龙", "两只龙宝宝在等你。带齐草莓，再去找绿龙。"),
+    ("第一口龙息", "喷火破笼后蝙蝠会追来！带着龙蛋赶回蓝龙身边。"),
+    ("守笼的蝙蝠", "蝙蝠会扑向你。丢了龙蛋要回去捡起来。"),
+    ("双生幼龙", "带蛋越多走得越慢，分批送回能恢复一点体力。"),
     ("森林回声", "呼救声从树林深处传来，别把龙蛋留在笼里。"),
     ("龙巢之路", "绿龙得吃饱才肯同行。先找草莓，再去山谷深处。"),
     ("巡山队", "蝙蝠绕着笼子巡逻，等它靠近一起喷火。"),
@@ -20,6 +20,8 @@ pub(super) struct Dragon {
     pub left: bool,
     pub fruit: Vec<Vec2>,
     pub cages: Vec<Vec2>,
+    pub carried: u8,
+    pub dropped: Vec<Vec2>,
     pub bats: Vec<(f32, Vec2)>,
     pub ally: bool,
     pub breath: u8,
@@ -47,6 +49,8 @@ impl Dragon {
             left: false,
             fruit,
             cages,
+            carried: 0,
+            dropped: vec![],
             bats: (0..level / 3)
                 .map(|i| (i as f32 * 2.4, Vec2::ZERO))
                 .collect(),
@@ -62,7 +66,8 @@ impl Dragon {
         if dir.x != 0. {
             self.left = dir.x < 0.;
         }
-        self.pos = (self.pos + dir * 3.7).clamp(Vec2::new(-302., -167.), Vec2::new(302., 166.));
+        let speed = 3.7 - 0.33 * self.carried as f32;
+        self.pos = (self.pos + dir * speed).clamp(Vec2::new(-302., -167.), Vec2::new(302., 166.));
         self.hurt = self.hurt.saturating_sub(1);
         self.breath = self.breath.saturating_sub(1);
         if let Some(i) = self.fruit.iter().position(|p| self.pos.distance(*p) < 37.) {
@@ -78,22 +83,56 @@ impl Dragon {
             self.ally = true;
             sound = Some(SfxKind::Powerup);
         }
+        if let Some(i) = self
+            .dropped
+            .iter()
+            .position(|p| self.pos.distance(*p) < 35.)
+        {
+            self.dropped.swap_remove(i);
+            self.carried += 1;
+            sound = Some(SfxKind::Coin);
+        }
         if self.ally && self.breath == 0 && c.secondary {
             self.breath = 74;
             self.center = self.pos;
             let before = self.cages.len();
             self.cages.retain(|p| self.pos.distance(*p) > 105.);
-            s.score += (before - self.cages.len()) as u32 * 250;
+            let rescued = (before - self.cages.len()) as u8;
+            self.carried += rescued;
+            if rescued > 0 && s.level >= 2 {
+                // 新一批蝙蝠从对侧洞口追来，给龙息留出恢复时间。
+                let x = if self.pos.x < 0. { 271. } else { -271. };
+                self.bats.push((frame as f32, Vec2::new(x, 40.)));
+            }
+            s.score += u32::from(rescued) * 250;
             sound = Some(SfxKind::Explosion);
         }
         for (phase, p) in &mut self.bats {
             let a = frame as f32 * 0.021 + *phase + s.level as f32;
-            *p = Vec2::new(206. * a.sin(), 135. * (a * 1.4).cos());
+            if self.carried > 0 {
+                *p += (self.pos - *p).normalize_or_zero() * (1.68 + s.level as f32 * 0.12);
+            } else {
+                let patrol = Vec2::new(206. * a.sin(), 135. * (a * 1.4).cos());
+                *p = if frame == 1 {
+                    patrol
+                } else {
+                    p.move_towards(patrol, 4.5)
+                };
+            }
         }
         if self.breath > 56 {
             self.bats.retain(|(_, p)| self.center.distance(*p) > 105.);
         }
-        if self.hurt == 0 && self.bats.iter().any(|(_, p)| self.pos.distance(*p) < 31.) {
+        // 离开入口前给玩家一秒观察巡逻路线。
+        if frame > 60
+            && self.hurt == 0
+            && self.bats.iter().any(|(_, p)| self.pos.distance(*p) < 31.)
+        {
+            if self.carried > 0 {
+                self.carried -= 1;
+                self.dropped
+                    .push(self.pos - self.pos.normalize_or(Vec2::X) * 61.);
+            }
             s.lives -= 1;
             self.hurt = 106;
             sound = Some(SfxKind::Hit);
@@ -101,7 +140,13 @@ impl Dragon {
         if s.lives == 0 {
             s.finished = true;
             s.status = "躲开蝙蝠，带上伙伴再来救援".into();
-        } else if self.cages.is_empty() && self.pos.distance(EXIT) < 57. {
+        } else if self.carried > 0 && self.pos.distance(EXIT) < 57. {
+            self.carried = 0;
+            self.breath = 0;
+            if !self.cages.is_empty() || !self.dropped.is_empty() {
+                s.lives = (s.lives + 1).min(3);
+                return Some(SfxKind::Match);
+            }
             s.finished = true;
             s.won = true;
             s.score += s.lives as u32 * 100;
@@ -116,6 +161,28 @@ mod tests {
     use super::*;
     use crate::game::{islands::session, model::GameKind};
     #[test]
+    fn a_lost_egg_must_be_recovered_before_returning() {
+        let mut g = Dragon::new(5);
+        let mut s = session(GameKind::Dragon, 5);
+        g.ally = true;
+        g.cages.clear();
+        g.carried = 2;
+        g.pos = Vec2::ZERO;
+        g.bats = vec![(0., g.pos)];
+        g.step(default(), &mut s, 61);
+        assert_eq!((g.carried, g.dropped.len()), (1, 1));
+        g.pos = EXIT;
+        g.step(default(), &mut s, 62);
+        assert!(!s.finished);
+        g.pos = g.dropped[0];
+        g.step(default(), &mut s, 63);
+        assert!(g.dropped.is_empty());
+        g.pos = EXIT;
+        g.step(default(), &mut s, 64);
+        assert!(s.won);
+    }
+
+    #[test]
     fn tame_then_rescue_and_return_in_all_valleys() {
         for level in 1..=10 {
             let mut g = Dragon::new(level);
@@ -125,6 +192,10 @@ mod tests {
                     *p
                 } else if !g.ally {
                     NEST
+                } else if g.carried > 0 && s.lives < 3 {
+                    EXIT
+                } else if let Some(&p) = g.dropped.first() {
+                    p
                 } else {
                     g.cages
                         .iter()
@@ -136,8 +207,8 @@ mod tests {
                     Controls {
                         target: Some(target),
                         held: true,
-                        secondary: g.pos.distance(target) < 90.
-                            || g.bats.iter().any(|(_, b)| b.distance(g.pos) < 85.),
+                        secondary: g.cages.contains(&target) && g.pos.distance(target) < 90.
+                            || g.bats.iter().any(|(_, b)| b.distance(g.pos) < 65.),
                         ..default()
                     },
                     &mut s,

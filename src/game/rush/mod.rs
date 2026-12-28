@@ -132,9 +132,10 @@ fn tick(
         session.won = k.rank() <= k.target();
         session.score = k.score();
         session.status = format!(
-            "第 {} 名 · 穿环 {} 次 · {:.1} 秒",
+            "第 {} 名 · 穿环 {} · 翻滚 {} · {:.1} 秒",
             k.rank(),
             k.rings,
+            k.tricks,
             k.time
         );
         let index = session.kind.index();

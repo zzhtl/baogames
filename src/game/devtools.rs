@@ -787,7 +787,11 @@ fn script_for(scene: &str) -> Option<Script> {
                 .tap(InputAction::Primary)
                 .wait(122);
             s.0.push(Step::Press(InputAction::Primary));
-            s = s.wait(26).shot("game_escort");
+            s = s
+                .wait(18)
+                .tap(InputAction::Secondary)
+                .wait(6)
+                .shot("game_escort");
             s.0.push(Step::Release(InputAction::Primary));
             s
         }
@@ -847,9 +851,17 @@ fn script_for(scene: &str) -> Option<Script> {
         "game_sokoban" => game_scene(GameKind::Sokoban, "game_sokoban"),
         "game_mine" => Script::default()
             .goto_menu()
-            .enter(GameKind::Mine, 1)
+            .enter(GameKind::Mine, 3)
             .tap(InputAction::Primary)
-            .wait(72)
+            .wait(126)
+            .tap(InputAction::Primary)
+            .wait(94)
+            .tap(InputAction::Secondary)
+            .wait(94)
+            .tap(InputAction::Primary)
+            .wait(5)
+            .tap(InputAction::Secondary)
+            .wait(8)
             .shot("game_mine"),
         "game_dive" => Script::default()
             .goto_menu()
@@ -864,13 +876,16 @@ fn script_for(scene: &str) -> Option<Script> {
                 .goto_menu()
                 .enter(GameKind::Glide, 7)
                 .tap(InputAction::Primary)
-                .wait(27);
+                .wait(35);
             s.0.extend([
                 Step::Press(InputAction::Primary),
                 Step::Wait(37),
                 Step::Release(InputAction::Primary),
             ]);
-            s.shot("game_glide")
+            s.wait(28)
+                .tap(InputAction::Secondary)
+                .wait(5)
+                .shot("game_glide")
         }
         "game_brawl" => {
             let mut s = Script::default()
@@ -882,7 +897,7 @@ fn script_for(scene: &str) -> Option<Script> {
                 Step::Wait(34),
                 Step::Release(InputAction::Right),
             ]);
-            s.tap(InputAction::Primary).shot("game_brawl")
+            s.tap(InputAction::Primary).wait(3).shot("game_brawl")
         }
         "game_ninja" => Script::default()
             .goto_menu()
@@ -890,28 +905,58 @@ fn script_for(scene: &str) -> Option<Script> {
             .click_world(0., -206.)
             .click_world(-207., -138.)
             .shot("game_ninja"),
+        "collection_knight_retry" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .enter(GameKind::Knight, 6)
+                .tap(InputAction::Primary)
+                .wait(480);
+            s.0.push(Step::CheckResult { won: false });
+            s = s.tap(InputAction::Start).wait(5);
+            s.0.push(Step::CheckSessionLevel(6));
+            s.tap(InputAction::Primary)
+                .wait(128)
+                .shot("collection_knight_retry")
+        }
         "game_knight" => Script::default()
             .goto_menu()
             .enter(GameKind::Knight, 6)
             .tap(InputAction::Primary)
-            .wait(120)
+            .wait(146)
             .tap(InputAction::Secondary)
+            .wait(11)
             .shot("game_knight"),
         "game_mage" => Script::default()
             .goto_menu()
             .enter(GameKind::Mage, 9)
             .tap(InputAction::Primary)
-            .wait(145)
+            .wait(128)
+            .click_world(-78., -110.)
+            .tap(InputAction::Up)
             .tap(InputAction::Up)
             .tap(InputAction::Primary)
             .wait(6)
             .shot("game_mage"),
-        "game_dragon" => Script::default()
-            .goto_menu()
-            .enter(GameKind::Dragon, 9)
-            .tap(InputAction::Primary)
-            .wait(18)
-            .shot("game_dragon"),
+        "game_dragon" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .enter(GameKind::Dragon, 4)
+                .tap(InputAction::Primary);
+            for (x, y, t) in [
+                (-157., -105., 34),
+                (46., 133., 87),
+                (-226., 115., 76),
+                (-37., 33., 53),
+            ] {
+                s.0.extend([
+                    Step::ClickWorld(Vec2::new(x, y)),
+                    Step::Wait(t),
+                    Step::ReleaseMouse,
+                    Step::Wait(2),
+                ]);
+            }
+            s.tap(InputAction::Secondary).wait(4).shot("game_dragon")
+        }
         "menu_classic_page3" => {
             let mut s = Script::default()
                 .goto_menu()
@@ -942,7 +987,8 @@ fn script_for(scene: &str) -> Option<Script> {
             .tap(InputAction::Primary)
             .wait(83)
             .click_world(301., -237.)
-            .wait(58)
+            .wait(49)
+            .tap(InputAction::Up)
             .shot("collection_rally_glide"),
         "menu_classic_page2" => {
             let mut s = Script::default()
@@ -1038,22 +1084,31 @@ fn script_for(scene: &str) -> Option<Script> {
         "game_ruins" => {
             let mut s = Script::default()
                 .goto_menu()
-                .enter(GameKind::Ruins, 7)
+                .enter(GameKind::Ruins, 3)
                 .tap(InputAction::Primary);
             s.0.extend([
                 Step::Press(InputAction::Primary),
-                Step::Press(InputAction::Right),
-                Step::Wait(24),
-                Step::Release(InputAction::Right),
+                Step::Press(InputAction::Down),
+                Step::Wait(90),
+                Step::Release(InputAction::Down),
                 Step::Release(InputAction::Primary),
             ]);
             s.shot("game_ruins")
         }
         "game_spirits" => Script::default()
             .goto_menu()
-            .enter(GameKind::Spirits, 1)
+            .enter(GameKind::Spirits, 10)
             .click_world(0., -206.)
-            .wait(6)
+            .click_world(-256., -194.)
+            .wait(50)
+            .tap(InputAction::Secondary)
+            .click_world(-85., -194.)
+            .wait(50)
+            .tap(InputAction::Secondary)
+            .click_world(-256., -194.)
+            .wait(50)
+            .click_world(85., -194.)
+            .wait(5)
             .shot("game_spirits"),
         "collection_spirits_win" => {
             let mut s = Script::default()
@@ -1277,7 +1332,6 @@ fn script_for(scene: &str) -> Option<Script> {
 
 const COLLECTION_SCENES: &[&str] = &[
     "game_tank",
-    "game_escort",
     "game_super_mario",
     "game_contra",
     "game_bubble",
@@ -1305,6 +1359,10 @@ const COLLECTION_SCENES: &[&str] = &[
     "game_fish_senior",
     "game_sort_senior",
     "game_shadows_senior",
+    "menu_classic_page3",
+];
+const ISLAND_SCENES: &[&str] = &[
+    "game_escort",
     "game_mine",
     "game_dive",
     "game_glide",
@@ -1313,7 +1371,6 @@ const COLLECTION_SCENES: &[&str] = &[
     "game_knight",
     "game_mage",
     "game_dragon",
-    "menu_classic_page3",
     "game_rally",
     "game_ruins",
     "game_spirits",
@@ -1440,6 +1497,7 @@ const ALL_SCENES: &[&str] = &[
     "collection_intro",
     "collection_mine_jump",
     "collection_rally_wide",
+    "collection_knight_retry",
     "collection_rally_glide",
     "collection_mario_acorn",
     "collection_mario_carry",
@@ -1487,7 +1545,7 @@ impl Plugin for CapturePlugin {
         let mut steps = Vec::new();
         if matches!(
             self.scene.as_str(),
-            "all" | "boards" | "storybook" | "collection" | "collection_checks"
+            "all" | "boards" | "storybook" | "collection" | "collection_checks" | "islands"
         ) {
             for name in ALL_SCENES
                 .iter()
@@ -1497,8 +1555,27 @@ impl Plugin for CapturePlugin {
                 let include = match self.scene.as_str() {
                     "all" => true,
                     "boards" => name.starts_with("board_"),
+                    "islands" => {
+                        ISLAND_SCENES.contains(&name)
+                            || matches!(
+                                name,
+                                "story_ruins"
+                                    | "collection_mine_jump"
+                                    | "collection_rally_glide"
+                                    | "collection_knight_retry"
+                                    | "menu_classic_page2"
+                                    | "menu_classic_page3"
+                                    | "collection_rally_wide"
+                                    | "collection_ruins_win"
+                                    | "collection_ninja_win"
+                                    | "collection_spirits_win"
+                                    | "collection_spirits_wide"
+                                    | "collection_dragon_win"
+                            )
+                    }
                     "collection" => {
                         COLLECTION_SCENES.contains(&name)
+                            || ISLAND_SCENES.contains(&name)
                             || matches!(
                                 name,
                                 "menu_library" | "menu_classic_page2" | "menu_puzzle_page3"

@@ -39,6 +39,7 @@ pub(super) struct Duel {
     pub foe_hp: u16,
     pub max_hp: u16,
     pub charge: u8,
+    pub seals: u8,
     pub choice: usize,
     pub turn: usize,
     pub animation: u8,
@@ -56,10 +57,11 @@ impl Duel {
             foe_hp: max_hp,
             max_hp,
             charge: 0,
+            seals: 0,
             choice: 0,
             turn: 0,
             animation: 0,
-            message: "火克木，木克水，水克火。轮换伙伴不消耗回合。".into(),
+            message: "木攻回血，火攻增伤，水减伤。集齐三色印记可合击！".into(),
             level,
         }
     }
@@ -81,23 +83,37 @@ impl Duel {
         (self.turn + 1).is_multiple_of(if self.level >= 8 { 2 } else { 3 })
     }
 
+    pub fn linked(&self) -> bool {
+        self.seals == 0b111
+    }
+
+    pub fn special(&self) -> u16 {
+        if self.linked() { 48 } else { self.strike() * 3 }
+    }
+
     pub fn incoming(&self) -> u16 {
         let power = 5 + self.level as u16 / 2;
-        if self.heavy() {
+        let damage = if self.heavy() {
             power * 2 + 3
         } else {
             power - 2 * self.advantage() as u16
+        };
+        if self.ally == 2 {
+            damage.saturating_sub(3)
+        } else {
+            damage
         }
     }
 
     pub fn strike(&self) -> u16 {
-        if self.advantage() {
+        let damage = if self.advantage() {
             12
         } else if self.ally == self.element() {
             8
         } else {
             6
-        }
+        };
+        damage + if self.ally == 1 { 2 } else { 0 }
     }
 
     pub fn step(&mut self, input: Controls, session: &mut GameSession) -> Option<SfxKind> {
@@ -109,11 +125,17 @@ impl Duel {
                     let damage = match self.choice {
                         1 if self.heavy() => 5,
                         1 => 0,
-                        2 => self.strike() * 3,
+                        2 => self.special(),
                         _ => self.strike(),
                     };
                     self.foe_hp = self.foe_hp.saturating_sub(damage);
-                    self.message = if self.choice == 1 {
+                    self.message = if self.choice == 2 && self.linked() {
+                        "三星灵合击！造成 48 点伤害，打断对手反击".into()
+                    } else if self.choice == 0 && self.ally == 0 {
+                        let heal = 4.min(TEAM_HP - self.hp);
+                        self.hp += heal;
+                        format!("藤叶斩造成 {damage} 点伤害，恢复 {heal} 点体力")
+                    } else if self.choice == 1 {
                         if self.heavy() {
                             "完美格挡，反弹 5 点伤害！"
                         } else {
@@ -129,7 +151,9 @@ impl Duel {
                         SfxKind::Hit
                     });
                 }
-                10 if self.foe_hp > 0 && !(self.choice == 1 && self.heavy()) => {
+                10 if self.foe_hp > 0
+                    && !(self.choice == 1 && self.heavy() || self.choice == 2 && self.linked()) =>
+                {
                     let damage = if self.choice == 1 {
                         self.incoming() / 2
                     } else {
@@ -140,6 +164,10 @@ impl Duel {
                     return Some(SfxKind::Stomp);
                 }
                 0 => {
+                    if self.choice == 2 {
+                        self.seals = 0;
+                        self.charge = 0;
+                    }
                     session.score = u32::from(self.max_hp - self.foe_hp) * 10;
                     if self.foe_hp == 0 || self.hp == 0 {
                         session.finished = true;
@@ -185,10 +213,15 @@ impl Duel {
             self.message = "星力还没满，攻击或格挡都能积攒星力".into();
             return Some(SfxKind::Deny);
         }
-        self.charge = if self.choice == 2 {
-            0
-        } else {
-            (self.charge + 1).min(3)
+        if self.choice != 2 {
+            self.seals |= 1 << self.ally;
+            self.charge = (self.charge + 1).min(3);
+        }
+        self.message = match self.choice {
+            1 => "准备格挡！".into(),
+            2 if self.linked() => "三色合击！木、火、水一起出击！".into(),
+            2 => format!("{}发动星力爆发！", NAMES[self.ally]),
+            _ => format!("{}进攻！", NAMES[self.ally]),
         };
         self.animation = 48;
         None
@@ -212,6 +245,21 @@ mod tests {
         for _ in 0..48 {
             d.step(default(), s);
         }
+    }
+
+    #[test]
+    fn three_elements_unlock_a_team_attack_that_cancels_the_counter() {
+        let mut d = Duel::new(10);
+        let mut s = session(GameKind::Spirits, 10);
+        for i in [0, 3, 1, 3, 0] {
+            play(&mut d, &mut s, i);
+        }
+        assert!(d.linked());
+        assert!(d.heavy());
+        let (hp, foe) = (d.hp, d.foe_hp);
+        play(&mut d, &mut s, 2);
+        assert_eq!((d.hp, d.foe_hp, d.charge), (hp, foe - 48, 0));
+        assert!(!d.linked());
     }
 
     #[test]

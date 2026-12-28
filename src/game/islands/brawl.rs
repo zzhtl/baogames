@@ -7,7 +7,10 @@ pub(super) const CHAPTERS: [(&str, &str); 10] = [
     ("红叶道场", "对手越挨打就飞得越远，试试追上去再补一拳。"),
     ("石阶试炼", "雪狼多了一次返场机会。留好第二跳回擂台。"),
     ("两重云", "踩上高台躲开拳头，按住下键可以跳下浮台。"),
-    ("窄桥相逢", "主擂台变窄了。守住中间，别一头冲出边界。"),
+    (
+        "窄桥相逢",
+        "雪狼受伤后会披甲。用空中拳，或等蓝圈出现再跳起反击。",
+    ),
     ("南峰擂主", "雪狼加快了脚步。看到它蓄力，跳到背后出拳。"),
     ("悬空练习场", "两侧浮台升高了，在空中再跳一次就能登顶。"),
     ("云间半决赛", "雪狼要守擂三次。追击时别忘了脚下的边缘。"),
@@ -106,6 +109,11 @@ pub(super) struct Brawl {
     pub fighters: [Fighter; 2],
     pub platforms: [(f32, f32, f32); 3],
     pub reset: u8,
+    pub combo: u8,
+    pub impact: u8,
+    pub contact: Vec2,
+    pub finisher: bool,
+    armored: bool,
 }
 
 impl Brawl {
@@ -132,19 +140,42 @@ impl Brawl {
                 (side, y, 71.),
             ],
             reset: 0,
+            combo: 0,
+            impact: 0,
+            contact: Vec2::ZERO,
+            finisher: false,
+            armored: level >= 5,
         }
     }
 
+    pub fn guarding(&self) -> bool {
+        let wolf = self.fighters[1];
+        self.armored && wolf.damage >= 36 && wolf.stunned == 0
+    }
+
     pub fn step(&mut self, c: Controls, s: &mut GameSession, frame: u32) -> Option<SfxKind> {
+        let guarding = self.guarding();
         let [hero, wolf] = &mut self.fighters;
         let mut sound = None;
+        self.impact = self.impact.saturating_sub(1);
         if self.reset > 0 {
             self.reset -= 1;
-        } else {
+        } else if self.impact <= 18 {
+            // 终结拳命中后停顿四帧，倒计时照常走。
             let dx = c
                 .target
                 .map_or(c.movement.x, |p| ((p.x - hero.pos.x) / 12.).clamp(-1., 1.));
-            hero.move_body(4.3 * dx, c.secondary, c.movement.y < 0., &self.platforms);
+            // 在蓄力末段迎击，保留两次返场跳跃。太早按仍是普通跳。
+            let parry = c.secondary
+                && hero.stunned == 0
+                && (21..=30).contains(&wolf.fist)
+                && hero.pos.distance(wolf.pos) < 96.;
+            hero.move_body(
+                4.3 * dx,
+                c.secondary && !parry,
+                c.movement.y < 0.,
+                &self.platforms,
+            );
             let delta = hero.pos - wolf.pos;
             let off = wolf.pos.x.abs() > self.platforms[0].2;
             let direction = if off {
@@ -162,13 +193,35 @@ impl Brawl {
                 &self.platforms,
             );
             let punch = hero.hit(*wolf, c.primary || c.held, 4);
-            let counter = wolf.hit(*hero, delta.x.abs() < 76., 17 - s.level);
-            if punch {
-                wolf.launch(hero.face, 22);
-                s.score += 60;
-                sound = Some(SfxKind::Hit);
-            }
-            if counter {
+            let counter = wolf.hit(*hero, delta.x.abs() < 76., 25 - s.level);
+            if parry || punch && (!guarding || hero.jumps > 0) {
+                self.combo += 1;
+                let finisher = parry || self.combo == 3;
+                if finisher {
+                    self.combo = 0;
+                }
+                self.contact = wolf.pos + Vec2::Y * 38.;
+                self.impact = if finisher { 23 } else { 14 };
+                self.finisher = finisher;
+                let force = if finisher {
+                    38
+                } else if hero.jumps > 0 {
+                    26
+                } else {
+                    18
+                };
+                wolf.launch(if parry { -wolf.face } else { hero.face }, force);
+                s.score += if finisher { 150 } else { 60 };
+                sound = Some(if finisher {
+                    SfxKind::ExplosionBig
+                } else {
+                    SfxKind::Hit
+                });
+            } else if counter {
+                self.combo = 0;
+                self.impact = 14;
+                self.finisher = false;
+                self.contact = hero.pos + Vec2::Y * 38.;
                 hero.launch(wolf.face, 12 + s.level as u16);
                 sound = Some(SfxKind::Stomp);
             }
@@ -184,6 +237,7 @@ impl Brawl {
                     *hero = Fighter::new(-1., hero.lives);
                     *wolf = Fighter::new(1., wolf.lives);
                     self.reset = 36;
+                    self.combo = 0;
                     sound = Some(SfxKind::Powerup);
                 }
             }
@@ -228,6 +282,46 @@ mod tests {
     }
 
     #[test]
+    fn the_wolfs_guard_denies_ground_spam_but_air_punches_break_through() {
+        for jumping in [false, true] {
+            let mut g = Brawl::new(8);
+            let mut s = session(GameKind::Brawl, 8);
+            g.fighters[0].pos.x = 90.;
+            g.fighters[0].fist = 21;
+            g.fighters[1].damage = 36;
+            g.step(
+                Controls {
+                    secondary: jumping,
+                    ..default()
+                },
+                &mut s,
+                1,
+            );
+            assert_eq!(g.fighters[1].damage > 36, jumping);
+            assert_eq!(g.guarding(), !jumping);
+        }
+    }
+
+    #[test]
+    fn timed_jump_counters_a_punch_and_spends_no_air_jump() {
+        let mut g = Brawl::new(4);
+        let mut s = session(GameKind::Brawl, 4);
+        g.fighters[0].pos.x = 90.;
+        g.fighters[1].fist = 24;
+        g.step(
+            Controls {
+                secondary: true,
+                ..default()
+            },
+            &mut s,
+            1,
+        );
+        assert_eq!(g.fighters[0].jumps, 0);
+        assert!(g.fighters[1].damage > 22);
+        assert_eq!(s.score, 150);
+    }
+
+    #[test]
     fn pressure_wins_all_stages_and_waiting_does_not() {
         for level in 1..=10 {
             for active in [true, false] {
@@ -244,7 +338,8 @@ mod tests {
                             c.movement.x = d.x.signum();
                         }
                         c.primary = d.x.abs() < 82. && d.y.abs() < 62.;
-                        c.secondary = d.y > 68. && a.speed.y <= 0.;
+                        c.secondary = d.y > 68. && a.speed.y <= 0.
+                            || g.guarding() && (21..=30).contains(&b.fist);
                         if d.y < -68. {
                             c.movement.y = -1.;
                         }

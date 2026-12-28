@@ -145,6 +145,7 @@ pub(super) fn island_cover(kind: GameKind) -> Option<usize> {
 #[derive(Clone)]
 pub(in crate::game) struct CollectionArt {
     forms: Handle<Image>,
+    lights: Handle<Image>,
     albums: Handle<Image>,
     tokens: Handle<Image>,
     mine: Handle<Image>,
@@ -178,6 +179,7 @@ impl CollectionArt {
         }
         Self {
             forms: texture(world, form_sheet().into()),
+            lights: texture(world, light_sheet().into()),
             tools: embedded(
                 world,
                 include_bytes!("../../../assets/storybook/collection/tools.png"),
@@ -278,6 +280,12 @@ impl CollectionArt {
         Sprite {
             color,
             ..Self::sticker(&self.forms, index, 8, 80, size)
+        }
+    }
+    pub fn light(&self, kind: Light, size: Vec2, color: Color) -> Sprite {
+        Sprite {
+            color,
+            ..Self::sticker(&self.lights, kind as usize, 4, 160, size)
         }
     }
     pub fn album(&self, index: usize, size: f32) -> Sprite {
@@ -407,6 +415,35 @@ impl CollectionArt {
             ..StoryArt::picture(&self.horizons, size)
         }
     }
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::game) enum Light {
+    Glow,
+    Ring,
+    Arc,
+    Spark,
+}
+
+// 只生成一次白色透明蒙版。剑弧朝右，环的亮边直径是精灵尺寸的 80%。
+fn light_sheet() -> image::RgbaImage {
+    image::RgbaImage::from_fn(4 * 160, 160, |x, y| {
+        let u = ((x % 160) as f32 + 0.5) / 80. - 1.;
+        let v = (y as f32 + 0.5) / 80. - 1.;
+        let r = u.hypot(v);
+        let glow = (1. - r).max(0.).powi(3);
+        let edge = (r - 0.8).abs();
+        let alpha = match x / 160 {
+            0 => glow * 1.45,
+            1 => (1. - edge * 50.).max(0.) + 0.52 * (1. - edge * 5.).max(0.).powi(3),
+            2 => {
+                let taper = (u + 0.28).max(0.);
+                (taper - edge * 12.).max(0.) + 0.4 * taper * (1. - edge * 5.).max(0.)
+            }
+            _ => glow + (1. - r - 18. * (u * v).abs()).max(0.) * 1.8,
+        };
+        image::Rgba([255, 255, 255, (255. * alpha) as u8])
+    })
 }
 
 // 同一剪纸轮廓用于题面和答案。色相来自题目，细微明暗差也保留在同一纹理上。

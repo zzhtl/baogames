@@ -3,8 +3,11 @@ use super::{Controls, GameSession, SfxKind};
 pub(super) const CHAPTERS: [(&str, &str); 20] = [
     ("最后一班矿车", "矿洞开始摇晃！跟着蓝宝石，跳过第一处断轨。"),
     ("黄金钻头", "前方落石封路。看见裂纹就开钻头，撞碎矿墙。"),
-    ("水晶走廊", "宝石在高处时，提前起跳才能把它带走。"),
-    ("地下河", "河水冲走了枕木。越过断轨，别在半空开钻。"),
+    ("水晶走廊", "断轨上有悬石！先起跳，接着在空中开钻。"),
+    (
+        "地下河",
+        "河水冲走了枕木。连收三颗宝石，护罩能替你挡一次撞击。",
+    ),
     ("矿工的记号", "沿着宝石找出口，分清断轨和挡路的矿墙。"),
     ("黑岩层", "矿车越来越快。等接近矿墙再开钻。"),
     ("回声长廊", "洞里传来敲击声，有伙伴还没来得及撤离。"),
@@ -29,6 +32,7 @@ pub(super) const RAIL_Y: f32 = -110.;
 pub(super) struct Obstacle {
     pub x: f32,
     pub gap: bool,
+    pub wall: bool,
     pub cleared: bool,
     pub gem: bool,
 }
@@ -43,6 +47,9 @@ pub(super) struct Mine {
     pub drill: u8,
     pub hurt: u8,
     pub gems: u32,
+    pub chain: u8,
+    pub shield: bool,
+    pub smash: u8,
 }
 
 impl Mine {
@@ -51,10 +58,12 @@ impl Mine {
         let mut obstacles = Vec::new();
         for i in 0..(7 + level / 2) {
             x += 335. + ((i as u16 * 7 + level as u16 * 3) % 5) as f32 * 29.;
-            let gap = (i == 0 && level == 1) || (i * 3 + level) % 7 < 4;
+            let hanging = level >= 3 && i % (if level >= 11 { 3 } else { 5 }) == 2;
+            let gap = hanging || (i == 0 && level == 1) || (i * 3 + level) % 7 < 4;
             obstacles.push(Obstacle {
                 x,
                 gap,
+                wall: !gap || hanging,
                 cleared: false,
                 gem: true,
             });
@@ -69,6 +78,9 @@ impl Mine {
             drill: 0,
             hurt: 0,
             gems: 0,
+            chain: 0,
+            shield: false,
+            smash: 0,
         }
     }
 
@@ -86,28 +98,49 @@ impl Mine {
         self.jump = self.jump.saturating_sub(1);
         self.drill = self.drill.saturating_sub(1);
         self.hurt = self.hurt.saturating_sub(1);
-        if self.jump == 0 && !self.drilling() {
-            if c.primary {
-                self.jump = 48;
-                sound = Some(SfxKind::Jump);
-            } else if c.secondary && self.drill == 0 {
-                self.drill = 46;
-                sound = Some(SfxKind::Powerup);
-            }
+        self.smash = self.smash.saturating_sub(1);
+        if self.jump == 0 && !self.drilling() && c.primary {
+            self.jump = 48;
+            sound = Some(SfxKind::Jump);
+        }
+        if c.secondary && self.drill == 0 {
+            self.drill = 46;
+            sound = Some(SfxKind::Powerup);
         }
         self.distance += self.speed;
         let height = self.height();
         let drilling = self.drilling();
         for o in &mut self.obstacles {
             let dx = o.x - self.distance;
+            if o.wall
+                && !o.cleared
+                && dx < if o.gap { 31. } else { 49. }
+                && drilling
+                && (!o.gap || height > 76.)
+            {
+                o.wall = false;
+                self.smash = 20;
+                sound = Some(SfxKind::Explosion);
+            }
             if o.gem
+                && !o.wall
                 && dx.abs() < 22.
                 && (height - if o.gap { 127. } else { 0. }).abs() < 37.
-                && (o.gap || drilling)
             {
                 self.gems += 1;
                 o.gem = false;
-                sound = Some(SfxKind::Coin);
+                self.chain += 1;
+                if self.chain == 3 {
+                    self.shield = true;
+                    self.chain = 0;
+                    sound = Some(SfxKind::Powerup);
+                } else {
+                    sound = Some(SfxKind::Coin);
+                }
+            }
+            if o.gem && dx < -22. {
+                o.gem = false;
+                self.chain = 0;
             }
             if o.cleared {
                 continue;
@@ -116,13 +149,10 @@ impl Mine {
                 if dx < -self.half_gap {
                     o.cleared = true;
                 }
-                dx.abs() < self.half_gap && self.jump == 0
+                (dx.abs() < self.half_gap && self.jump == 0) || (o.wall && dx < 31.)
             } else if dx < 49. {
                 o.cleared = true;
-                if drilling {
-                    sound = Some(SfxKind::Explosion);
-                }
-                !drilling
+                o.wall
             } else {
                 false
             };
@@ -130,8 +160,14 @@ impl Mine {
                 o.cleared = true;
                 o.gem = false;
                 self.hurt = 36;
-                s.lives -= 1;
-                sound = Some(SfxKind::Hit);
+                self.chain = 0;
+                if self.shield {
+                    self.shield = false;
+                    sound = Some(SfxKind::Match);
+                } else {
+                    s.lives -= 1;
+                    sound = Some(SfxKind::Hit);
+                }
             }
         }
         s.score = self.distance as u32 / 5 + self.gems * 120;
@@ -157,6 +193,58 @@ mod tests {
     use crate::game::{islands::session, model::GameKind};
 
     #[test]
+    fn a_jump_alone_cannot_break_the_rock_over_a_gap() {
+        for drill in [false, true] {
+            let mut game = Mine::new(6);
+            let mut s = session(GameKind::Mine, 6);
+            let rock = game
+                .obstacles
+                .iter()
+                .find(|o| o.gap && o.wall)
+                .expect("有悬石")
+                .x;
+            game.distance = rock - 23. * game.speed;
+            game.obstacles.retain(|o| o.x >= rock);
+            for frame in 0..50 {
+                game.step(
+                    Controls {
+                        primary: frame == 0,
+                        secondary: drill && frame == 9,
+                        ..Default::default()
+                    },
+                    &mut s,
+                );
+            }
+            assert_eq!(s.lives, if drill { 3 } else { 2 });
+            assert_eq!(game.gems, u32::from(drill));
+        }
+    }
+
+    #[test]
+    fn collecting_three_gems_protects_exactly_one_missed_obstacle() {
+        let mut g = Mine::new(1);
+        let mut s = session(GameKind::Mine, 1);
+        for _ in 0..900 {
+            let Some(next) = g.obstacles.iter().find(|o| !o.cleared) else {
+                break;
+            };
+            let frames = (next.x - g.distance) / g.speed;
+            g.step(
+                Controls {
+                    primary: g.gems < 3 && next.gap && (22.0..=23.).contains(&frames),
+                    secondary: g.gems < 3 && next.wall && (16.0..=17.).contains(&frames),
+                    ..Default::default()
+                },
+                &mut s,
+            );
+            if g.obstacles[4].cleared {
+                break;
+            }
+        }
+        assert_eq!((g.gems, s.lives, g.shield), (3, 2, false));
+    }
+
+    #[test]
     fn jump_gaps_and_drill_walls_on_every_route() {
         for level in 1..=20 {
             for active in [true, false] {
@@ -167,7 +255,7 @@ mod tests {
                     if active && let Some(o) = game.obstacles.iter().find(|o| !o.cleared) {
                         let frames = (o.x - game.distance) / game.speed;
                         c.primary = o.gap && (22.0..=23.).contains(&frames);
-                        c.secondary = !o.gap && (16.0..=17.).contains(&frames);
+                        c.secondary = o.wall && (16.0..=17.).contains(&frames);
                     }
                     game.step(c, &mut s);
                     if s.finished {

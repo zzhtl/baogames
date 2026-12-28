@@ -1,10 +1,12 @@
 mod adventure;
+mod effects;
 mod roles;
 use super::{Game, Stage, brawl, dive, glide, mine, paint, ruins, spirits};
 use super::{dragon, escort, knight, mage, ninja};
 use crate::common::render::{UiFont, pixel_font, set_text};
 use crate::common::settings::{InputAction, InputBindings};
 use crate::game::model::{GameEntity, GameKind, GameSession};
+use crate::game::storybook::collection::Light;
 use crate::game::storybook::{CREAM, HONEY, INK, StoryArt, TileArt};
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
@@ -15,6 +17,8 @@ const NAVY: Color = Color::srgb(0.085, 0.15, 0.23);
 const MINT: Color = Color::srgb(0.35, 0.96, 0.80);
 const CORAL: Color = Color::srgb(1., 0.48, 0.48);
 const PINK: Color = Color::srgb(1., 0.38, 0.66);
+const ICE: Color = Color::srgb(0.19, 0.83, 1.);
+const FIRE: Color = Color::srgb(1., 0.33, 0.06);
 
 #[derive(Component)]
 pub(in crate::game) struct Picture;
@@ -43,13 +47,13 @@ pub(in crate::game) fn setup_stage(
     };
     commands.spawn((bg, Transform::from_xyz(0., 0., -10.), GameEntity));
     // 九宫格裁切信息会留在实体上，面板和普通精灵要分别复用。
-    for _ in 0..96 {
+    for _ in 0..256 {
         commands.spawn((Sprite::default(), Visibility::Hidden, Picture, GameEntity));
     }
-    for _ in 0..24 {
+    for _ in 0..40 {
         commands.spawn((Sprite::default(), Visibility::Hidden, Panel, GameEntity));
     }
-    for _ in 0..24 {
+    for _ in 0..32 {
         commands.spawn((
             Text2d::default(),
             pixel_font(font, 16.),
@@ -80,6 +84,13 @@ impl Draw<'_> {
 
     fn guide(&mut self, message: &str, keys: &str) {
         self.panel(Vec2::Y * -237., Vec2::new(680., 46.), NAVY, 14.);
+        self.line(
+            Vec2::new(0., -250.),
+            Vec2::new(0., -224.),
+            3.,
+            CREAM.with_alpha(0.6),
+            15.,
+        );
         (self.text)(message, Vec2::new(-169., -237.), 17., HONEY);
         (self.text)(keys, Vec2::new(171., -237.), 16., MINT);
     }
@@ -126,6 +137,18 @@ impl Draw<'_> {
 
     fn intro(&mut self, stage: &Stage, session: &GameSession) {
         let bob = 4. * (self.t * 2.8).sin();
+        for (x, color) in [(-137., ICE), (137., HONEY)] {
+            let at = Vec2::new(x, 80.);
+            self.glow(at, 421., color, -3.);
+            for i in 0..8 {
+                let angle = i as f32 * 2.4 + self.t * 0.48 * x.signum();
+                self.spark(
+                    at + Vec2::from_angle(angle) * (88. + i as f32 * 6.),
+                    18. + (angle * 7.).sin() * 12.,
+                    CREAM,
+                );
+            }
+        }
         let atlas = &self.art.collection;
         let (chapters, tips, action) = match &stage.game {
             Game::Escort(_) => {
@@ -135,7 +158,7 @@ impl Draw<'_> {
                 (
                     &escort::CHAPTERS[..],
                     format!(
-                        "方向移动   按住 {} 射击   {} 护航屏障   击败蜂后",
+                        "方向移动   按住 {} 射击   {} 开盾反弹蜂刺",
                         self.primary, self.secondary
                     ),
                     "起航",
@@ -148,7 +171,7 @@ impl Draw<'_> {
                 (
                     &ninja::CHAPTERS[..],
                     format!(
-                        "方向走一格   {} 等待   {} 隐身一步   躲开灯光",
+                        "{} 等待   {} 隐身一步   红格危险   黄线预告下轮",
                         self.primary, self.secondary
                     ),
                     "潜入",
@@ -162,7 +185,7 @@ impl Draw<'_> {
                 (
                     &knight::CHAPTERS[..],
                     format!(
-                        "左右移动   {} 挥剑   {} 架盾反击   清除守卫后向右走",
+                        "左右移动   {} 挥剑   {} 挡蓝光   红光往左退",
                         self.primary, self.secondary
                     ),
                     "闯关",
@@ -175,7 +198,7 @@ impl Draw<'_> {
                 (
                     &mage::CHAPTERS[..],
                     format!(
-                        "上下换路   按住 {} 发火球   {} 冰封三路，消耗 60 法力",
+                        "上下换路   {} 火球   左右布雷阵 35   {} 冰封 60",
                         self.primary, self.secondary
                     ),
                     "守城",
@@ -190,7 +213,7 @@ impl Draw<'_> {
                 (
                     &dragon::CHAPTERS[..],
                     format!(
-                        "靠近采果   {} 喂龙   {} 喷火救伙伴   回到蓝龙身边",
+                        "采果后 {} 喂龙   {} 喷火破笼   护送龙蛋回蓝龙身边",
                         self.primary, self.secondary
                     ),
                     "启程",
@@ -203,7 +226,7 @@ impl Draw<'_> {
                 (
                     &mine::CHAPTERS[..],
                     format!(
-                        "{} 或左键跳断轨     {} 或右键开钻头破墙",
+                        "{} 跳跃   {} 钻墙   悬石先跳再钻   三宝石换护罩",
                         self.primary, self.secondary
                     ),
                     "开车",
@@ -226,7 +249,7 @@ impl Draw<'_> {
                 (
                     &dive::CHAPTERS[..],
                     format!(
-                        "方向移动   {} 加速   {} 声波   碰宝箱收集，带回帆船",
+                        "{} 加速   {} 声波解锁、催眠水母   收齐宝箱返航",
                         self.primary, self.secondary
                     ),
                     "下潜",
@@ -243,7 +266,7 @@ impl Draw<'_> {
                 (
                     &glide::CHAPTERS[..],
                     format!(
-                        "按住 {} 爬升   松开下降   {} 冲刺   在旗旁绿区降落",
+                        "按住 {} 爬升   松开下降   {} 冲过电环   绿区降落",
                         self.primary, self.secondary
                     ),
                     "起飞",
@@ -261,7 +284,7 @@ impl Draw<'_> {
                 (
                     &brawl::CHAPTERS[..],
                     format!(
-                        "左右移动   {} 出拳   {} 二段跳   把雪狼打出场外",
+                        "左右移动   {} 出拳   {} 二段跳   蓝圈时起跳反击",
                         self.primary, self.secondary
                     ),
                     "对战",
@@ -275,7 +298,7 @@ impl Draw<'_> {
                 (
                     &ruins::CHAPTERS[..],
                     format!(
-                        "方向移动   按住 {} 挥剑   {} 冲刺   按序敲铃再进门",
+                        "{} 挥剑敲铃   {} 冲破紫盾   躲开追踪红圈再进门",
                         self.primary, self.secondary
                     ),
                     "出发",
@@ -291,7 +314,7 @@ impl Draw<'_> {
                 (
                     &spirits::CHAPTERS[..],
                     format!(
-                        "左右选招   {} 确认   {} 换伙伴   火克木，木克水，水克火",
+                        "左右选招   {} 确认   {} 换伙伴   三色合击打断反击",
                         self.primary, self.secondary
                     ),
                     "迎战",
@@ -306,7 +329,7 @@ impl Draw<'_> {
                 (
                     &paint::CHAPTERS[..],
                     format!(
-                        "按住 {} 喷墨   满能量按 {} 泼墨   30 秒后青色更多就赢",
+                        "按住 {} 喷墨   满能量 {} 泼墨   抢光圈扩大地盘",
                         self.primary, self.secondary
                     ),
                     "开赛",
@@ -437,6 +460,24 @@ impl Draw<'_> {
     fn ruins(&mut self, game: &ruins::Ruins, session: &GameSession, frame: u32) {
         let bob = (self.t * 4.).sin();
         let gold = Color::srgb(1., 0.85, 0.33);
+        if let Some((p, t)) = game.curse {
+            self.disc(p, Vec2::splat(110.), FIRE.with_alpha(0.37), 0.);
+            self.ring(p, 55., FIRE, 0.1);
+            if t <= 12 {
+                self.burst(p, 71., 1. - t as f32 / 12., FIRE);
+            } else {
+                self.ring(p, (t - 12) as f32, CORAL, 0.2);
+                self.spark(p, 39., FIRE);
+            }
+        }
+        if game.echo > 0 {
+            self.burst(
+                game.bells[game.rung - 1],
+                121.,
+                1. - game.echo as f32 / 32.,
+                HONEY,
+            );
+        }
         for &p in &game.pillars {
             self.shadow(p - Vec2::Y * 20., 54.);
             self.actor(11, p + Vec2::Y * 8., 67., false, 0.);
@@ -504,6 +545,15 @@ impl Draw<'_> {
                 sprite.color = CORAL;
             }
             (self.sprite)(sprite, pos, 2., bob * 0.08);
+            if ghost.ward {
+                let purple = Color::srgb(0.69, 0.18, 1.);
+                self.glow(pos, 129., purple, 1.);
+                self.ring(pos, 34. + bob * 3., purple, 3.);
+                for i in 0..3 {
+                    let dir = Vec2::from_angle(self.t * 3. + i as f32 * 2.094);
+                    self.spark(pos + dir * 35., 23., CREAM);
+                }
+            }
             if ghost.boss {
                 self.meter(pos + Vec2::Y * 43., 72., ghost.hp as f32 / 5., CORAL);
             }
@@ -512,17 +562,15 @@ impl Draw<'_> {
         let flip = game.facing.x < 0.;
         if game.swing >= 14 {
             let f = (22 - game.swing) as f32 / 8.;
-            let ring = self.art.collection.form(
-                4,
-                Vec2::splat(106. + 51. * f),
-                gold.with_alpha(0.6 - 0.4 * f),
+            self.slash(
+                p,
+                58. + 9. * f,
+                game.facing.to_angle() + 2.2 - f * 4.8,
+                HONEY,
             );
-            (self.sprite)(ring, p, 2.1, 0.);
-            let spark = Vec2::from_angle(f * 5.6) * 57.;
-            self.token(4, p + spark, 25.);
-            self.token(4, p - spark, 16.);
         }
         if game.dash > 50 {
+            self.jet(p, game.facing, 134., ICE);
             for i in 1..4 {
                 self.disc(
                     p - game.facing * i as f32 * 12.,
@@ -567,17 +615,22 @@ impl Draw<'_> {
             16.,
             CREAM,
         );
-        let hint = if game.open() {
-            "风铃齐鸣，走进金色拱门".into()
-        } else if let Some(p) = game.bells.get(game.rung) {
-            if game.pos.distance(*p) <= 61. {
-                "挥剑敲响身边的风铃！".into()
+        let hint =
+            if game.open() {
+                "风铃齐鸣，走进金色拱门".into()
+            } else if game.ghosts.iter().any(|g| {
+                g.ward && (g.pos.distance(game.pos) < 123. || game.rung == game.bells.len())
+            }) {
+                "冲向紫盾，击破守卫！".into()
+            } else if let Some(p) = game.bells.get(game.rung) {
+                if game.pos.distance(*p) <= 61. {
+                    "挥剑敲响身边的风铃！".into()
+                } else {
+                    format!("靠近 {} 号风铃，挥剑敲响它", game.rung + 1)
+                }
             } else {
-                format!("靠近 {} 号风铃，挥剑敲响它", game.rung + 1)
-            }
-        } else {
-            "击败雾王，打开拱门".into()
-        };
+                "击败雾王，打开拱门".into()
+            };
         self.panel(Vec2::Y * -236., Vec2::new(678., 48.), NAVY, 14.);
         (self.text)(&hint, Vec2::new(-188., -236.), 18., HONEY);
         (self.text)(
@@ -618,17 +671,20 @@ impl Draw<'_> {
         use spirits::{ACTION_SIZE, ELEMENTS, NAMES, TEAM_HP, action_pos};
         let dark = NAVY.with_alpha(0.92);
         let turn = Vec2::new(34., 241.);
+        let colors = [MINT, FIRE, ICE];
+        let combo = d.linked() && d.choice == 2;
         self.panel(turn, Vec2::new(302., 38.), NAVY, 14.);
         (self.text)(
-            &format!("回合 {}    ·    星力", d.turn + 1),
+            &format!("回合 {}    ·    星印", d.turn + 1),
             turn - Vec2::X * 54.,
             17.,
             CREAM,
         );
         for i in 0..3 {
             let at = turn + Vec2::X * (54. + 33. * i as f32);
-            if i < d.charge {
-                self.token(4, at, 28.);
+            if d.seals & (1 << i) != 0 {
+                self.disc(at, Vec2::splat(26.), colors[i], 16.);
+                (self.text)(ELEMENTS[i], at, 15., NAVY);
             } else {
                 self.disc(at, Vec2::splat(19.), Color::srgb(0.25, 0.32, 0.4), 16.);
             }
@@ -662,7 +718,11 @@ impl Draw<'_> {
                     d.incoming()
                 )
             } else if d.heavy() {
-                "格挡重击可反弹 5 点伤害".into()
+                if d.linked() {
+                    "三色合击可打断重击".into()
+                } else {
+                    "格挡重击可反弹 5 点伤害".into()
+                }
             } else if d.advantage() {
                 "属性克制！攻击增强".into()
             } else {
@@ -677,10 +737,15 @@ impl Draw<'_> {
 
             let time = d.animation as f32;
             let impact = if enemy { 30. } else { 10. };
-            let shake = (1. - (time - impact).abs() / 7.).max(0.);
+            let countered = d.choice == 1 && d.heavy() || combo || d.foe_hp == 0;
+            let shake = if !enemy && countered {
+                0.
+            } else {
+                (1. - (time - impact).abs() / 7.).max(0.)
+            };
             let lunge = (1. - (time - if enemy { 14. } else { 34. }).abs() / 11.).max(0.);
             let guard = d.animation > 0 && d.choice == 1;
-            let dx = if guard && !enemy {
+            let dx = if guard && !enemy || countered && enemy {
                 0.
             } else {
                 -x.signum() * lunge * 64.
@@ -690,11 +755,52 @@ impl Draw<'_> {
                 9. + (self.t * 3. + x).sin() * 4.,
             );
             self.platform(Vec2::new(x, -83.), color);
+            self.glow(at, 281., colors[element].with_alpha(0.73), 0.);
+            let strike = if enemy { 30 } else { 10 };
+            let casting = if enemy {
+                !guard || d.heavy()
+            } else {
+                !countered
+            };
+            if casting && d.animation > strike && d.animation <= strike + 17 {
+                let progress = (strike + 17 - d.animation) as f32 / 17.;
+                let origin = Vec2::new(-x * 0.65, 6.);
+                let count = if combo { 3 } else { 1 };
+                for i in 0..count {
+                    let caster = if combo {
+                        i
+                    } else if enemy {
+                        d.ally
+                    } else {
+                        d.element()
+                    };
+                    let height = if combo { (i as f32 - 1.) * 78. } else { 32. };
+                    let p = origin.lerp(at, progress)
+                        + Vec2::Y * height * (progress * std::f32::consts::PI).sin();
+                    let tint = colors[caster];
+                    self.line(origin, p, 53., tint, 4.);
+                    self.glow(p, 117., tint, 4.2);
+                    self.token([2, 17, 18][caster], p, 56.);
+                }
+            }
+            if shake > 0. && casting {
+                self.burst(
+                    at - Vec2::X * x.signum() * 46.,
+                    if combo { 148. } else { 94. },
+                    (impact + 7. - time) / 14.,
+                    if combo {
+                        HONEY
+                    } else {
+                        colors[if enemy { d.ally } else { d.element() }]
+                    },
+                );
+            }
             if guard && !enemy {
-                self.disc(at, Vec2::splat(216.), MINT.with_alpha(0.55), 1.);
+                self.ring(at, 97., MINT, 3.1);
+                self.slash(at, 94., 0., ICE);
             }
             self.actor(i, at, if i == 7 { 212. } else { 190. }, enemy, dx * 0.002);
-            if shake > 0. && (!guard || d.heavy() || !enemy) {
+            if shake > 0. && casting {
                 let token = if guard && !enemy {
                     21
                 } else {
@@ -729,9 +835,13 @@ impl Draw<'_> {
                 .into(),
             ),
             (
-                "星力爆发",
+                if d.linked() {
+                    "三色合击"
+                } else {
+                    "星力爆发"
+                },
                 if d.charge == 3 {
-                    format!("伤害  {}", d.strike() * 3)
+                    format!("伤害  {}", d.special())
                 } else {
                     format!("星力  {} / 3", d.charge)
                 },
@@ -784,6 +894,36 @@ impl Draw<'_> {
             self.panel(Vec2::new(0., 171. * side), Vec2::new(603., 3.), CREAM, -5.);
         }
         (self.sprite)(StoryArt::picture(floor, size), Vec2::ZERO, -3., 0.);
+        let p = game.beacon;
+        let owner = match game.owner() {
+            Some(0) => MINT,
+            Some(_) => PINK,
+            None => HONEY,
+        };
+        let remaining = paint::PERIOD - frame % paint::PERIOD;
+        self.glow(p, 162., owner, -1.);
+        self.ring(p, 42., NAVY, 0.);
+        self.ring(p, 39., owner, 0.1);
+        for i in 0..6 {
+            let dir = Vec2::from_angle(self.t * 1.9 + i as f32 * std::f32::consts::FRAC_PI_3);
+            self.spark(p + dir * 42., 19., CREAM);
+        }
+        let timer = p + Vec2::Y * 48.;
+        self.panel(timer, Vec2::new(86., 25.), NAVY, 12.);
+        (self.text)(
+            &format!("抢圈 {} 秒", remaining.div_ceil(60)),
+            timer,
+            15.,
+            owner,
+        );
+        if let Some((pos, team, t)) = game.flare {
+            self.burst(
+                pos,
+                117.,
+                1. - t as f32 / 30.,
+                if team == 0 { MINT } else { PINK },
+            );
+        }
         for &at in &game.crates {
             self.shadow(at - Vec2::Y * 17., 52.);
             self.actor(14, at, 56., false, 0.);
@@ -794,12 +934,23 @@ impl Draw<'_> {
             if robot.wave > 0 {
                 let radius = paint::RADIUS[i] as f32;
                 let f = robot.wave as f32 / 24.;
-                let ring = self.art.collection.form(
-                    4,
-                    Vec2::splat(radius * (2.4 - 1.5 * f)),
+                self.burst(robot.center, radius, 1. - f, color);
+                self.ring(
+                    robot.center,
+                    radius * (1. - f),
                     Color::WHITE.with_alpha(f),
+                    4.,
                 );
-                (self.sprite)(ring, robot.center, 0., 0.);
+            }
+            if robot.spray > 0 {
+                self.line(pos, pos + robot.dir * 109., 29., color, 0.);
+                for j in 0..7 {
+                    let t = (self.t * 3.8 + j as f32 * 0.14).fract();
+                    let drop = pos
+                        + robot.dir * (25. + 68. * t)
+                        + robot.dir.perp() * (j as f32 * 2.4).sin() * t * 30.;
+                    self.disc(drop, Vec2::splat(11. - 6. * t), CREAM, 1.);
+                }
             }
             self.shadow(pos - Vec2::Y * 17., 55.);
             self.disc(pos, Vec2::splat(55.), Color::WHITE.with_alpha(0.88), 0.2);
@@ -814,7 +965,7 @@ impl Draw<'_> {
                 let at = pos + robot.dir * (36. + 10. * j as f32);
                 self.disc(at, Vec2::splat(10. - j as f32 * 2.), color, 4.);
             }
-            if i == 0 {
+            if i == 0 && pos.distance(game.beacon) > 72. {
                 let tag = pos + Vec2::Y * 40.;
                 self.panel(tag, Vec2::new(42., 23.), NAVY, 12.);
                 (self.text)("我", tag, 15., MINT);

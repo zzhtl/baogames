@@ -6,6 +6,7 @@ use crate::common::settings::{InputAction, PlayerBindings};
 use crate::game::hud::hud_text;
 use crate::game::model::GameEntity;
 use crate::game::pointer::button;
+use crate::game::storybook::collection::Light;
 use crate::game::storybook::{CREAM, HONEY, INK, PINE, StoryArt};
 use bevy::prelude::*;
 
@@ -87,7 +88,7 @@ pub(in crate::game) fn setup_stage(
     let secondary = key(InputAction::Secondary);
     let up = key(InputAction::Up);
     let instructions =
-        format!("左右转向   {primary} 漂移，松开加速   {up} 跳跃   {secondary} 道具");
+        format!("左右转向   {primary} 漂移，松开加速   {up} 跳跃或翻滚   {secondary} 道具");
     for (x, text, action) in [
         (212., "跳跃", InputAction::Up),
         (301., "道具", InputAction::Secondary),
@@ -163,9 +164,19 @@ fn readouts(stage: &RushStage) -> [String; 3] {
     let hint = if stage.ready {
         format!("目标{}  ·  橙色跳台展翼，青色岔路抄近道", k.target_label())
     } else if k.impact > 0. {
-        "撞到路障！提前跳跃或使用护盾".into()
+        "失速！注意路障和翻滚落地时机".into()
     } else if k.wings > 0. {
-        format!("滑翔中！左右穿金环加速    已穿 {} 环", k.rings)
+        if k.roll.is_some() {
+            "翻滚中！保持航向，落地喷射".into()
+        } else if k.wings >= 31. {
+            "展翼！按跳跃翻滚，穿金环加速".into()
+        } else {
+            "准备着陆，来不及翻滚了！".into()
+        }
+    } else if k.draft >= 1. {
+        "尾流蓄满！变道喷射超车".into()
+    } else if k.draft > 0. {
+        format!("贴近前车吸收尾流   {:.0}%", k.draft * 100.)
     } else if k.rough() {
         "驶回主路，避开橙色隔离带".into()
     } else if k.shortcut() {
@@ -417,6 +428,52 @@ pub(in crate::game) fn render(
     let x = k.x * HALF_WIDTH;
     let y = PLAYER_Y + k.height();
     draw(shadow(Vec2::new(183., 41.)), x, PLAYER_Y, 7., 0.);
+    let aqua = Color::srgb(0.08, 0.91, 1.);
+    let boost = k.using(Item::Turbo) || k.boost > 0.;
+    if boost || k.roll.is_some() {
+        for i in 0..28 {
+            let dir = Vec2::from_angle(i as f32 * 2.4);
+            let t = (k.time * 1.65 + i as f32 * 0.31).fract();
+            let p = dir * Vec2::new(461., 262.) * (0.48 + t * 0.73);
+            let tint = if i % 3 == 0 { aqua } else { Color::WHITE };
+            let ray = atlas.light(Light::Glow, Vec2::new(154. * t, 9.), tint.with_alpha(t));
+            draw(ray, p.x, p.y, 6.6, p.to_angle());
+        }
+    }
+    if let Some(progress) = k.roll
+        && progress < 1.
+    {
+        let angle = progress * std::f32::consts::TAU;
+        for offset in [0., std::f32::consts::PI] {
+            let tip = angle + offset;
+            draw(
+                atlas.light(Light::Arc, Vec2::splat(330.), aqua),
+                x,
+                y + 60.,
+                7.12,
+                tip - 0.96,
+            );
+            for i in 0..9 {
+                let t = i as f32 / 9.;
+                let at = Vec2::from_angle(tip - 2.1 * t) * (127. + t * 18.);
+                let color = if i % 2 == 0 { CREAM } else { aqua };
+                let spark = atlas.light(Light::Spark, Vec2::splat(42. * (1. - t)), color);
+                draw(spark, x + at.x, y + 60. + at.y, 7.3, tip);
+            }
+        }
+    }
+    if k.draft > 0. {
+        let tint = if k.draft >= 1. { HONEY } else { aqua };
+        for angle in [0., std::f32::consts::PI] {
+            draw(
+                atlas.light(Light::Arc, Vec2::splat(241.), tint.with_alpha(k.draft)),
+                x,
+                y + 60.,
+                7.1,
+                angle,
+            );
+        }
+    }
     if k.using(Item::Shield) {
         draw(
             atlas.form(6, Vec2::splat(264.), Color::srgba(0.20, 0.95, 1., 0.46)),
@@ -444,22 +501,32 @@ pub(in crate::game) fn render(
         x,
         y + 60.,
         7.2,
-        -k.steer * if flying { 0.23 } else { 0.09 } + shake * 0.3,
+        -k.steer * if flying { 0.23 } else { 0.09 }
+            + shake * 0.3
+            + k.roll.unwrap_or(0.) * std::f32::consts::TAU,
     );
-    if k.using(Item::Turbo) || k.boost > 0. || drift {
+    if (boost || drift) && k.roll.is_none_or(|progress| progress >= 1.) {
         let size = if drift { 23. + k.drift * 15. } else { 68. };
         for side in [-1., 1.] {
+            let tint = if drift && k.drift < 0.38 { HONEY } else { aqua };
+            let nozzle = x + side * if drift { 61. } else { 21. };
+            draw(
+                atlas.light(Light::Glow, Vec2::new(75., 171.), tint),
+                nozzle,
+                y - 14.,
+                7.22,
+                -k.steer * 0.15,
+            );
+            for i in 0..6 {
+                let t = (k.time * 3. + i as f32 * 0.17).fract();
+                let spark = atlas.light(Light::Spark, Vec2::splat(23. * (1. - t)), tint);
+                draw(spark, nozzle + side * t * 48., y - 63. * t, 7.4, t * 5.);
+            }
             let mut jet = atlas.token(17, size + 6. * (k.time * 33.).sin());
             if let Some(rect) = &mut jet.rect {
                 rect.max.y -= 35.;
             }
-            draw(
-                jet,
-                x + side * if drift { 61. } else { 21. },
-                y + 9.,
-                7.3,
-                std::f32::consts::PI,
-            );
+            draw(jet, nozzle, y + 9., 7.3, std::f32::consts::PI);
         }
     }
     for (_, _, mut visibility) in pool {

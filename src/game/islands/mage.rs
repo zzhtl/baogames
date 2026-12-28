@@ -1,10 +1,17 @@
 use super::{Controls, GameSession, SfxKind};
+use bevy::prelude::*;
 
 pub(super) const CHAPTERS: [(&str, &str); 10] = [
     ("星塔值夜人", "见习法师的第一夜。上下换路，拦住来袭的蝙蝠。"),
-    ("飞翼突袭", "蝙蝠飞得快，先瞄准最接近星塔的那一只。"),
+    (
+        "飞翼突袭",
+        "左右键布雷阵，敌人踏入时电击整条路，消耗 35 法力。",
+    ),
     ("石甲来客", "岩石巨人需要多枚火球才能击败，别急着换路。"),
-    ("寒冰法术", "冰封会让三条路上的敌人一起停住，注意法力。"),
+    (
+        "寒冰法术",
+        "冰封需要 60 法力。趁敌人冻住，用火球打出双倍伤害。",
+    ),
     ("谷口告急", "怪物成群赶来，火球只会沿当前路线飞行。"),
     ("断桥守望", "当两路同时告急，试试先用冰封争取时间。"),
     ("星辰之火", "每次命中都能恢复一些法力，别让怪物冲进城。"),
@@ -12,6 +19,7 @@ pub(super) const CHAPTERS: [(&str, &str); 10] = [
     ("最后一堵墙", "三条防线都交给你了，保护城里的居民！"),
     ("黎明之星", "星塔即将苏醒。打赢最后一战，照亮整个山谷。"),
 ];
+pub(super) const RUNE_X: f32 = -78.;
 pub(super) const TOWER: f32 = -261.;
 pub(super) fn lane_y(lane: u8) -> f32 {
     108. - lane as f32 * 109.
@@ -30,6 +38,8 @@ pub(super) struct Mage {
     pub balls: Vec<(f32, u8)>,
     pub left: u8,
     pub reload: u8,
+    pub runes: [bool; 3],
+    pub blast: Option<(u8, u8)>,
     pub hurt: u8,
     next: u32,
 }
@@ -43,6 +53,8 @@ impl Mage {
             balls: vec![],
             left: 7 + level * 2,
             reload: 0,
+            runes: [false; 3],
+            blast: None,
             hurt: 0,
             next: 1,
         }
@@ -53,11 +65,27 @@ impl Mage {
         if let Some(p) = c.target.or(c.click) {
             self.lane = ((108. - p.y) / 109.).round().clamp(0., 2.) as u8;
         }
+        self.blast = self
+            .blast
+            .and_then(|(lane, t)| t.checked_sub(1).map(|t| (lane, t)));
         self.hurt = self.hurt.saturating_sub(1);
         self.freeze = self.freeze.saturating_sub(1);
         self.reload = self.reload.saturating_sub(1);
         if frame.is_multiple_of(12) {
             self.mana = (self.mana + 1).min(100);
+        }
+        let rune = &mut self.runes[self.lane as usize];
+        if c.direction_pressed.x != 0
+            || c.click
+                .is_some_and(|p| p.distance(Vec2::new(RUNE_X, lane_y(self.lane))) < 35.)
+        {
+            if !*rune && self.mana >= 35 {
+                *rune = true;
+                self.mana -= 35;
+                sound = Some(SfxKind::Place);
+            } else {
+                sound = Some(SfxKind::Deny);
+            }
         }
         if c.secondary && self.freeze == 0 && self.mana >= 60 {
             self.freeze = 124;
@@ -78,7 +106,14 @@ impl Mage {
                 giant,
             });
             self.left -= 1;
-            self.next = frame + 102 - s.level as u32 * 6;
+            // 每波先后逼近两到三条路，留出补布法阵的空隙。
+            let wave = if s.level >= 5 { 3 } else { 2 };
+            self.next = frame
+                + if self.left.is_multiple_of(wave) {
+                    122 - s.level as u32 * 5
+                } else {
+                    29 - s.level as u32
+                };
         }
         if self.reload == 0 && (c.held || c.primary) {
             self.balls.push((-161., self.lane));
@@ -92,18 +127,33 @@ impl Mage {
                 .iter_mut()
                 .find(|e| e.hp > 0 && e.lane == *lane && (e.x - *x).abs() < 32.)
             {
-                e.hp -= 1;
+                e.hp = e.hp.saturating_sub(if self.freeze > 0 { 2 } else { 1 });
                 self.mana = (self.mana + 3).min(100);
-                if e.hp == 0 {
-                    s.score += if e.giant { 200 } else { 80 };
-                }
                 sound = Some(SfxKind::Hit);
                 return false;
             }
             *x < 363.
         });
+        for (lane, rune) in self.runes.iter_mut().enumerate() {
+            if *rune
+                && self
+                    .enemies
+                    .iter()
+                    .any(|e| e.hp > 0 && e.lane as usize == lane && (e.x - RUNE_X).abs() < 27.)
+            {
+                *rune = false;
+                self.blast = Some((lane as u8, 26));
+                for enemy in &mut self.enemies {
+                    if enemy.lane as usize == lane {
+                        enemy.hp = enemy.hp.saturating_sub(4);
+                    }
+                }
+                sound = Some(SfxKind::ExplosionBig);
+            }
+        }
         self.enemies.retain_mut(|e| {
             if e.hp == 0 {
+                s.score += if e.giant { 200 } else { 80 };
                 return false;
             }
             if self.freeze == 0 {
@@ -135,6 +185,42 @@ impl Mage {
 mod tests {
     use super::*;
     use crate::game::{islands::session, model::GameKind};
+    #[test]
+    fn a_rune_is_a_single_use_lane_trap_and_shares_mana_with_freeze() {
+        let mut g = Mage::new(4);
+        let mut s = session(GameKind::Mage, 4);
+        g.step(
+            Controls {
+                direction_pressed: IVec2::X,
+                ..default()
+            },
+            &mut s,
+            1,
+        );
+        assert!(g.runes[1]);
+        assert_eq!(g.mana, 35);
+        g.step(
+            Controls {
+                secondary: true,
+                ..default()
+            },
+            &mut s,
+            2,
+        );
+        assert_eq!(g.freeze, 0);
+        for lane in [1, 1, 2] {
+            g.enemies.push(Enemy {
+                x: RUNE_X,
+                lane,
+                hp: 2,
+                giant: false,
+            });
+        }
+        g.step(default(), &mut s, 3);
+        assert!(!g.runes[1]);
+        assert_eq!(g.enemies.iter().filter(|e| e.x <= RUNE_X).count(), 1);
+    }
+
     #[test]
     fn aim_at_nearest_threat_and_freeze_waves_on_every_level() {
         for level in 1..=10 {

@@ -4,7 +4,7 @@ use bevy::prelude::*;
 pub(super) const CHAPTERS: [(&str, &str); 10] = [
     (
         "开幕第一刷",
-        "风把彩旗吹到了码头。青队的第一场涂色赛开始了！",
+        "抢涂光圈！每六秒，圈内领先的颜色会向四周扩散。",
     ),
     ("借道", "运颜料的木箱到了。绕过箱子，抢下两侧的空地。"),
     ("双桥", "两条路都通向粉队的地盘。试着涂掉对方的颜色。"),
@@ -18,6 +18,7 @@ pub(super) const CHAPTERS: [(&str, &str); 10] = [
 ];
 
 pub(super) const DURATION: u32 = 30 * 60;
+pub(super) const PERIOD: u32 = 6 * 60;
 pub(super) const FULL: usize = 6200;
 pub(super) const W: usize = 300;
 pub(super) const H: usize = 170;
@@ -74,6 +75,8 @@ pub(super) struct Paint {
     pub pixels: Vec<u8>,
     pub area: [usize; 2],
     pub available: usize,
+    pub beacon: Vec2,
+    pub flare: Option<(Vec2, u8, u8)>,
     target: usize,
     visited: [u32; 45],
 }
@@ -89,6 +92,8 @@ impl Paint {
             pixels: vec![EMPTY; W * H],
             area: [0; 2],
             available: W * H,
+            beacon: cell(22),
+            flare: None,
             target: 26,
             visited: [0; 45],
         };
@@ -135,12 +140,14 @@ impl Paint {
         }
     }
 
-    // 逐格选路，优先走没刷过的格子，再走最久没去过的地方。
-    fn rival_direction(&mut self, frame: u32) -> Vec2 {
+    // 通常优先走没刷过的格子，后半程的对手会在光圈扩散前抢回据点。
+    fn rival_direction(&mut self, frame: u32, level: u8) -> Vec2 {
         let pos = self.robots[1].pos;
         if pos.distance(cell(self.target)) < 3. {
             let i = self.target;
             self.visited[i] = frame;
+            let contest =
+                level >= 6 && PERIOD - frame % PERIOD <= 108 && self.owner() != Some(PINK);
             self.target = [i + 9, i.wrapping_sub(1), i.wrapping_sub(9), i + 1]
                 .into_iter()
                 .filter(|&n| {
@@ -148,7 +155,13 @@ impl Paint {
                 })
                 .min_by_key(|&n| {
                     let (x, y) = Self::pixel(cell(n));
+                    let detour = if contest {
+                        6 * cell(n).distance(self.beacon) as u32
+                    } else {
+                        0
+                    };
                     self.visited[n]
+                        + detour
                         + if self.pixels[y * W + x] == PINK {
                             120
                         } else {
@@ -205,6 +218,46 @@ impl Paint {
         splash
     }
 
+    // 取圈内九个落点的多数颜色，恰好平分时谁都不会得到奖励。
+    pub fn owner(&self) -> Option<u8> {
+        let mut lead = 0;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                let (x, y) = Self::pixel(self.beacon + Vec2::new(dx as f32, dy as f32) * 23.);
+                lead += match self.pixels[y * W + x] {
+                    CYAN => 1,
+                    PINK => -1,
+                    _ => 0,
+                };
+            }
+        }
+        if lead > 0 {
+            Some(CYAN)
+        } else if lead < 0 {
+            Some(PINK)
+        } else {
+            None
+        }
+    }
+
+    fn pulse(&mut self, frame: u32) {
+        if let Some(team) = self.owner() {
+            let charge = self.robots[team as usize].charge;
+            self.stamp(self.beacon, 107, team);
+            self.robots[team as usize].charge = charge;
+            self.flare = Some((self.beacon, team, 30));
+        }
+        // 从中点移向四角，跳过本关木箱。
+        let Some(&i) = [22, 12, 32, 30, 14].get((frame / PERIOD) as usize) else {
+            return;
+        };
+        self.beacon = [i, i + 1, i - 1, 22]
+            .map(cell)
+            .into_iter()
+            .find(|p| !self.crates.contains(p))
+            .expect("中点始终空闲");
+    }
+
     pub fn percent(&self, team: usize) -> f32 {
         100. * self.area[team] as f32 / self.available as f32
     }
@@ -224,7 +277,7 @@ impl Paint {
             14,
         );
         let level = session.level;
-        let rival = self.rival_direction(frame);
+        let rival = self.rival_direction(frame, level);
         self.brush(
             PINK,
             rival * (1.5 + level as f32 * 0.14),
@@ -232,6 +285,12 @@ impl Paint {
             level >= 6,
             54 - level * 3,
         );
+        self.flare = self
+            .flare
+            .and_then(|(p, team, t)| t.checked_sub(1).map(|t| (p, team, t)));
+        if frame.is_multiple_of(PERIOD) {
+            self.pulse(frame);
+        }
         session.score = self.area[0] as u32;
         if frame >= DURATION {
             session.finished = true;
@@ -247,7 +306,11 @@ impl Paint {
             };
             session.status = format!("{result}    青 {}  ·  粉 {}", self.area[0], self.area[1]);
         }
-        splash.then_some(SfxKind::Powerup)
+        if self.flare.is_some_and(|(_, _, t)| t == 30) {
+            Some(SfxKind::ExplosionBig)
+        } else {
+            splash.then_some(SfxKind::Powerup)
+        }
     }
 }
 
@@ -267,6 +330,21 @@ mod tests {
             game.available,
             game.pixels.iter().filter(|&&p| p != CRATE).count()
         );
+    }
+
+    #[test]
+    fn capturing_the_beacon_spreads_ink_without_fueling_another_burst() {
+        let mut g = Paint::new(1);
+        let p = g.beacon;
+        assert_eq!(g.owner(), None);
+        g.stamp(p, 53, CYAN);
+        assert_eq!(g.owner(), Some(CYAN));
+        let (area, charge) = (g.area[0], g.robots[0].charge);
+        g.pulse(PERIOD);
+        assert!(g.area[0] > area);
+        assert_eq!(g.robots[0].charge, charge);
+        assert_ne!(g.beacon, p);
+        check_area(&g);
     }
 
     #[test]
@@ -315,7 +393,7 @@ mod tests {
     }
 
     #[test]
-    fn painting_in_lanes_can_win_on_every_deck() {
+    fn painting_lanes_and_contesting_beacons_can_win_on_every_deck() {
         for level in 1..=10 {
             let mut game = Paint::new(level);
             let mut s = session(GameKind::Paint, level);
@@ -323,7 +401,8 @@ mod tests {
             let mut target = 18;
             for frame in 1..=DURATION {
                 let pos = game.robots[0].pos;
-                if pos.distance(cell(target)) < 4. {
+                let contest = PERIOD - frame % PERIOD <= 120;
+                if pos.distance(cell(target)) < 4. && !(contest && cell(target) == game.beacon) {
                     let i = target;
                     visited[i] = frame;
                     target = (0..45)
@@ -332,6 +411,9 @@ mod tests {
                         })
                         .min_by_key(|&n| {
                             let (x, y) = Paint::pixel(cell(n));
+                            if contest {
+                                return cell(n).distance(game.beacon) as u32;
+                            }
                             visited[n]
                                 + if game.pixels[y * W + x] == CYAN {
                                     300
@@ -344,7 +426,8 @@ mod tests {
                 let input = Controls {
                     movement: cell(target) - pos,
                     held: true,
-                    secondary: game.robots[0].charge == FULL,
+                    secondary: game.robots[0].charge == FULL
+                        && (!contest || frame % PERIOD == PERIOD - 1),
                     ..default()
                 };
                 game.step(input, &mut s, frame);

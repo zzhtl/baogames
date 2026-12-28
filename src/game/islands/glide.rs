@@ -7,7 +7,7 @@ pub(super) const CHAPTERS: [(&str, &str); 10] = [
         "飞行学校开课了！穿过足够的金环，在终点旗旁降落。",
     ),
     ("云间邮路", "第一封信要送到山谷。跟着金环，留心下面的白云。"),
-    ("上升气流", "白云托起滑翔翼，松开爬升键让风送你一程。"),
+    ("上升气流", "电环只能冲刺穿过。命中后能立刻再次冲刺！"),
     ("风暴预警", "雷云挡住了航道。绕开它，或冲刺穿过闪电。"),
     (
         "山脊远航",
@@ -26,9 +26,15 @@ pub(super) struct Gate {
     pub at: f32,
     pub y: f32,
     pub storm: bool,
+    pub charged: bool,
+    sway: f32,
 }
 
 impl Gate {
+    pub fn height(&self, distance: f32) -> f32 {
+        self.y + self.sway * ((distance - self.at) * 0.012).sin()
+    }
+
     pub fn cloud_y(&self) -> f32 {
         self.y + if self.y >= 0. { -122. } else { 122. }
     }
@@ -45,6 +51,8 @@ pub(super) struct Glide {
     pub dash: u8,
     pub hurt: u8,
     pub lift: u8,
+    pub streak: u8,
+    pub flash: u8,
 }
 
 impl Glide {
@@ -56,6 +64,8 @@ impl Glide {
                 Gate {
                     at: 380. + i as f32 * (331. - level as f32 * 6.),
                     y,
+                    charged: level >= 3 && i % (if level < 7 { 5 } else { 3 }) == 2,
+                    sway: if level < 2 { 0. } else { 15. + level as f32 },
                     storm: level >= 4 && !(i + level as usize).is_multiple_of(3),
                 }
             })
@@ -72,6 +82,8 @@ impl Glide {
             dash: 0,
             hurt: 0,
             lift: 0,
+            streak: 0,
+            flash: 0,
         }
     }
 
@@ -79,6 +91,7 @@ impl Glide {
         let mut sound = None;
         self.dash = self.dash.saturating_sub(1);
         self.hurt = self.hurt.saturating_sub(1);
+        self.flash = self.flash.saturating_sub(1);
         self.lift = self.lift.saturating_sub(1);
         if c.secondary && self.dash == 0 {
             self.dash = 128;
@@ -108,12 +121,28 @@ impl Glide {
             if prev >= gate.at || self.distance < gate.at {
                 continue;
             }
-            if (self.y - gate.y).abs() <= 47. {
+            let offset = (self.y - gate.height(gate.at)).abs();
+            if offset <= 47. && (!gate.charged || sprint) {
                 self.passed += 1;
-                s.score += 150;
-                sound = Some(SfxKind::Coin);
-            } else if (self.y - gate.cloud_y()).abs() < 45. {
-                if gate.storm {
+                self.streak += 1;
+                self.flash = 24;
+                s.score += 135 + 15 * u32::from(self.streak);
+                if gate.charged {
+                    self.dash = 0;
+                    s.score += 180;
+                    sound = Some(SfxKind::Powerup);
+                } else if offset < 16. {
+                    self.dash = self.dash.saturating_sub(36);
+                    s.score += 80;
+                    sound = Some(SfxKind::Match);
+                } else {
+                    sound = Some(SfxKind::Coin);
+                }
+                continue;
+            }
+            self.streak = 0;
+            if offset <= 47. || (self.y - gate.cloud_y()).abs() < 45. {
+                if offset <= 47. || gate.storm {
                     if !sprint {
                         s.lives -= 1;
                         self.hurt = 34;
@@ -161,11 +190,16 @@ mod tests {
                         .gates
                         .iter()
                         .find(|r| r.at > g.distance)
-                        .map_or(LANDING, |r| r.y);
+                        .map_or(LANDING, |r| r.height(r.at));
+                    let dash = g
+                        .gates
+                        .iter()
+                        .any(|r| r.charged && (0.0..31.).contains(&(r.at - g.distance)));
                     let climb = target > g.y + g.vy * 7.;
                     g.step(
                         Controls {
                             held: active && climb,
+                            secondary: active && dash,
                             ..default()
                         },
                         &mut s,
@@ -178,6 +212,27 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn dash_through_a_storm_gate_recharges_the_dash() {
+        for dash in [false, true] {
+            let mut g = Glide::new(8);
+            let mut s = session(GameKind::Glide, 8);
+            g.gates[0].charged = true;
+            g.distance = g.gates[0].at - 2.;
+            g.y = g.gates[0].height(g.distance);
+            g.step(
+                Controls {
+                    secondary: dash,
+                    ..default()
+                },
+                &mut s,
+            );
+            assert_eq!(s.lives, if dash { 3 } else { 2 });
+            assert_eq!(g.passed, usize::from(dash));
+            assert_eq!(g.dash, 0);
+        }
+    }
+
     #[test]
     fn rings_alone_do_not_replace_landing() {
         let mut g = Glide::new(3);

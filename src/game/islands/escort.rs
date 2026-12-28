@@ -23,6 +23,11 @@ pub(super) struct Escort {
     pub pos: Vec2,
     pub drones: Vec<Drone>,
     pub shots: Vec<Vec2>,
+    pub stingers: Vec<(Vec2, Vec2)>,
+    pub volley: u8,
+    pub aim: Vec2,
+    pub reflect: u8,
+    pub impact: Option<(Vec2, u8)>,
     pub boss: Vec2,
     pub hp: u8,
     pub max_hp: u8,
@@ -39,6 +44,11 @@ impl Escort {
             pos: Vec2::new(-152., 0.),
             drones: vec![],
             shots: vec![],
+            stingers: vec![],
+            volley: 72,
+            aim: Vec2::ZERO,
+            reflect: 0,
+            impact: None,
             boss: Vec2::new(259., 0.),
             hp,
             max_hp: hp,
@@ -52,6 +62,10 @@ impl Escort {
 
     pub fn step(&mut self, c: Controls, s: &mut GameSession, frame: u32) -> Option<SfxKind> {
         let mut sound = None;
+        self.reflect = self.reflect.saturating_sub(1);
+        self.impact = self
+            .impact
+            .and_then(|(p, t)| t.checked_sub(1).map(|t| (p, t)));
         self.shield = self.shield.saturating_sub(1);
         self.hurt = self.hurt.saturating_sub(1);
         self.reload = self.reload.saturating_sub(1);
@@ -69,6 +83,24 @@ impl Escort {
         self.spawn -= 1;
         if self.left == 0 {
             self.boss.y = (frame as f32 * 0.023).sin() * 122.;
+            self.volley -= 1;
+            // 射击前锁定一次，玩家可以诱导弹幕偏离航线。
+            if self.volley == 36 {
+                self.aim = self.pos;
+            }
+            if self.volley == 0 {
+                let dir = (self.aim - self.boss).normalize_or_zero();
+                let spread = if self.hp <= self.max_hp / 2 { 2 } else { 1 };
+                for i in -spread..=spread {
+                    let speed = 2.65 + 0.13 * s.level as f32;
+                    self.stingers.push((
+                        self.boss,
+                        Vec2::from_angle(i as f32 * 0.24).rotate(dir) * speed,
+                    ));
+                }
+                self.volley = 122 - s.level * 4;
+                sound = Some(SfxKind::Shoot);
+            }
         }
         if self.spawn == 0 {
             let (x, y) = if self.left == 0 {
@@ -88,11 +120,31 @@ impl Escort {
             };
         }
         for d in &mut self.drones {
+            if d.pos.x > 0. && s.level >= 2 {
+                d.pos.y += (d.pos.x * 0.034).sin() * 0.96;
+            }
             d.pos.x -= 1.65 + s.level as f32 * 0.095;
             if d.pos.x < 0. {
                 d.pos.y *= 0.985;
             }
         }
+        self.stingers.retain_mut(|(p, velocity)| {
+            *p += *velocity;
+            if p.distance(self.pos) <= if self.shield > 255 { 55. } else { 23. } {
+                if self.shield > 342 {
+                    self.reflect = 22;
+                    self.hp = self.hp.saturating_sub(4);
+                    s.score += 160;
+                    sound = Some(SfxKind::ExplosionBig);
+                } else if self.shield <= 255 && self.hurt == 0 {
+                    self.hurt = 60;
+                    s.lives -= 1;
+                    sound = Some(SfxKind::Deny);
+                }
+                return false;
+            }
+            p.x > -337. && p.x < 354. && p.y.abs() < 202.
+        });
         self.shots.retain_mut(|p| {
             p.x += 9.;
             if let Some(d) = self
@@ -100,14 +152,19 @@ impl Escort {
                 .iter_mut()
                 .find(|d| d.hp > 0 && d.pos.distance(*p) < 29.)
             {
+                self.impact = Some((d.pos, 14));
                 d.hp -= 1;
                 if d.hp == 0 {
                     s.score += 100;
+                    if self.shield <= 255 {
+                        self.shield = self.shield.saturating_sub(60);
+                    }
                 }
                 sound = Some(SfxKind::Hit);
                 return false;
             }
             if self.left == 0 && self.boss.distance(*p) < 57. {
+                self.impact = Some((*p, 10));
                 self.hp = self.hp.saturating_sub(1);
                 s.score += 30;
                 sound = Some(SfxKind::Hit);
@@ -153,6 +210,21 @@ mod tests {
     use crate::game::{islands::session, model::GameKind};
 
     #[test]
+    fn the_shield_reflects_stingers_only_during_the_perfect_window() {
+        for (age, reflected) in [(0, true), (40, false), (150, false)] {
+            let mut g = Escort::new(8);
+            let mut s = session(GameKind::Escort, 8);
+            g.left = 0;
+            g.shield = 365 - age;
+            g.stingers.push((g.pos, Vec2::NEG_X));
+            g.step(default(), &mut s, 1);
+            assert_eq!(g.hp < g.max_hp, reflected);
+            assert_eq!(s.lives, if age < 110 { 3 } else { 2 });
+            assert!(g.stingers.is_empty());
+        }
+    }
+
+    #[test]
     fn intercept_and_target_the_queen_or_lose_the_airship() {
         for level in 1..=10 {
             for active in [false, true] {
@@ -168,7 +240,8 @@ mod tests {
                             .map_or(g.boss.y, |d| d.pos.y);
                         input.movement.y = (y - g.pos.y).signum();
                         input.held = true;
-                        input.secondary = g.drones.iter().any(|d| d.pos.x < -82.);
+                        input.secondary = g.drones.iter().any(|d| d.pos.x < -82.)
+                            || g.stingers.iter().any(|(p, _)| p.distance(g.pos) < 83.);
                     }
                     g.step(input, &mut s, f);
                     if s.finished {
