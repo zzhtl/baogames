@@ -14,7 +14,7 @@ use super::hud::hud_text;
 use super::pointer;
 use crate::common::render::UiFont;
 
-use super::model::GameSession;
+use super::model::{GameSession, SaveData};
 use super::storybook::{self, StoryArt};
 use crate::common::settings::{InputAction, InputBindings};
 
@@ -60,11 +60,34 @@ pub(super) fn overlay_texts(
     }
 }
 
+#[derive(Component)]
+pub(super) struct Award {
+    elapsed: f32,
+}
+
+pub(super) fn animate_awards(time: Res<Time>, mut awards: Query<(&mut Award, &mut Transform)>) {
+    for (mut award, mut transform) in &mut awards {
+        if award.elapsed < 0.38 {
+            award.elapsed += time.delta_secs();
+            let t = (award.elapsed / 0.38).clamp(0., 1.);
+            let pop = (t * std::f32::consts::PI).sin();
+            transform.scale = Vec3::splat(1. + pop * 0.38);
+            transform.rotation = Quat::from_rotation_z(pop * 0.3);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn overlay_sync(
     mut commands: Commands,
     session: Option<Res<GameSession>>,
-    (font,art): (Res<UiFont>,Res<StoryArt>),
+    (font, art): (Res<UiFont>, Res<StoryArt>),
+    (islands, rush): (
+        Option<Res<super::islands::Stage>>,
+        Option<Res<super::rush::RushStage>>,
+    ),
     bindings: Res<InputBindings>,
+    save: Res<SaveData>,
     camera_q: Query<Entity, With<InGameCamera>>,
     existing: Query<Entity, With<OverlayEntity>>,
     mut shown: Local<Option<OverlayKind>>,
@@ -99,17 +122,30 @@ pub(super) fn overlay_sync(
         Transform::from_xyz(0.0, 0.0, Z_OVERLAY - Z_OVERLAY_PANEL),
         ChildOf(root),
     ));
+    let goals = islands
+        .as_ref()
+        .map(|stage| stage.goals(&session))
+        .or_else(|| rush.as_ref().map(|stage| stage.goals(session.won)));
+    let extra = if goals.is_some() { 48. } else { 0. };
     let panel = art.plaque(
         &mut commands,
         Vec2::ZERO,
-        Vec2::new(464.0, 246.0),
+        Vec2::new(464. + extra * 1.5, 246. + extra * 2.),
         storybook::CREAM,
         storybook::EDGE,
         0.0,
     );
     commands.entity(panel).insert(ChildOf(root));
     let has_next_level = session.won && session.level < session.kind.max_level();
-    let (title, detail, label) = overlay_texts(kind, &session.status, has_next_level);
+    let (title, mut detail, label) = overlay_texts(kind, &session.status, has_next_level);
+    let recorded = goals.map_or(0, |_| save.level_stars(&session));
+    let collected = recorded.count_ones();
+    if kind == OverlayKind::Paused && goals.is_some() {
+        detail = format!(
+            "第 {:02} 关    ·    已收集 {collected} / 3 颗星",
+            session.level
+        );
+    }
     if let Some(cover) = art.cover(session.kind, 58.0) {
         let cover = match (kind, session.kind) {
             (OverlayKind::Won, super::model::GameKind::Sokoban) => {
@@ -120,14 +156,83 @@ pub(super) fn overlay_sync(
             }
             _ => cover,
         };
-        commands.spawn((cover, Transform::from_xyz(0.0, 81.0, 0.4), ChildOf(root)));
+        commands.spawn((
+            cover,
+            Transform::from_xyz(0.0, 81.0 + extra, 0.4),
+            ChildOf(root),
+        ));
     }
     let start = bindings.0[0].binding(InputAction::Start).keyboard.label();
-    let hint = format!("{start} {label}    ·    Esc 回大厅");
+    let replay = goals.is_some() && has_next_level;
+    let hint = if replay {
+        let reset = bindings.0[0].binding(InputAction::Reset).keyboard.label();
+        format!("{start} 下一关    ·    {reset} 重玩本关    ·    Esc 回大厅")
+    } else {
+        format!("{start} {label}    ·    Esc 回大厅")
+    };
+    if let Some(goals) = goals {
+        let summary = match kind {
+            OverlayKind::Won => format!(
+                "本局 {} 颗星    ·    本关累计 {collected} / 3 颗星",
+                goals.mask.count_ones()
+            ),
+            OverlayKind::Paused => "金星表示已收集，绿色背景表示本局已完成".to_owned(),
+            OverlayKind::Lost => format!("通关后才能记星    ·    本关已收集 {collected} / 3 颗星"),
+        };
+        let stars = if kind == OverlayKind::Paused {
+            recorded
+        } else {
+            goals.mask
+        };
+        hud_text(
+            &mut commands,
+            &font,
+            root,
+            &summary,
+            Vec2::Y * -49.,
+            15.,
+            storybook::MUTED,
+            (),
+        );
+        for (i, name) in goals.names.into_iter().enumerate() {
+            let x = (i as f32 - 1.) * 163.;
+            let earned = goals.mask & (1 << i) != 0;
+            let (paper, ink) = if earned {
+                (storybook::PINE, storybook::CREAM)
+            } else {
+                (Color::srgb(0.91, 0.86, 0.73), storybook::MUTED)
+            };
+            commands.spawn((
+                art.rounded(Vec2::new(151., 42.), paper),
+                Transform::from_xyz(x, -5., 0.3),
+                ChildOf(root),
+            ));
+            let mut icon = commands.spawn((
+                art.challenge_star(stars, i, 29.),
+                Transform::from_xyz(x - 48., -5., 0.6),
+                ChildOf(root),
+            ));
+            if session.won && earned {
+                icon.insert(Award {
+                    elapsed: -0.10 * i as f32,
+                });
+            }
+            hud_text(
+                &mut commands,
+                &font,
+                root,
+                name,
+                Vec2::new(x + 14., -5.),
+                17.,
+                ink,
+                (),
+            );
+        }
+    }
     for (text, y, size, color) in [
-        (title, 32.0, 30.0, storybook::INK),
-        (detail.as_str(), -6.0, 17.0, storybook::MUTED),
-        (hint.as_str(), -98.0, 14.0, storybook::MUTED),
+        (title, 32.0 + extra, 30.0, storybook::INK),
+        (detail.as_str(), -6.0 + extra, 17.0, storybook::MUTED),
+        (hint.as_str(), -98.0 - extra, 14.0, storybook::MUTED),
     ] {
         if !text.is_empty() {
             hud_text(
@@ -142,17 +247,22 @@ pub(super) fn overlay_sync(
             );
         }
     }
+    let gap = if replay { 163. } else { 91. };
     for (x, text, action) in [
-        (-91.0, "回大厅", InputAction::Back),
-        (91.0, label, InputAction::Start),
+        (-gap, "回大厅", InputAction::Back),
+        (0., "重玩本关", InputAction::Reset),
+        (gap, label, InputAction::Start),
     ] {
+        if action == InputAction::Reset && !replay {
+            continue;
+        }
         let id = pointer::button(
             &mut commands,
             &art,
             &font,
             root,
-            Vec2::new(x, -56.0),
-            162.0,
+            Vec2::new(x, -56.0 - extra),
+            if replay { 151. } else { 162. },
             text,
             action,
         );

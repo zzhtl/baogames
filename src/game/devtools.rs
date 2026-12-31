@@ -905,13 +905,16 @@ fn script_for(scene: &str) -> Option<Script> {
             .click_world(0., -206.)
             .click_world(-207., -138.)
             .shot("game_ninja"),
-        "collection_knight_retry" => {
+        "collection_knight_retry" | "collection_knight_lost" => {
             let mut s = Script::default()
                 .goto_menu()
                 .enter(GameKind::Knight, 6)
                 .tap(InputAction::Primary)
                 .wait(480);
             s.0.push(Step::CheckResult { won: false });
+            if scene == "collection_knight_lost" {
+                return Some(s.shot("collection_knight_lost"));
+            }
             s = s.tap(InputAction::Start).wait(5);
             s.0.push(Step::CheckSessionLevel(6));
             s.tap(InputAction::Primary)
@@ -1029,7 +1032,7 @@ fn script_for(scene: &str) -> Option<Script> {
             s.0.push(Step::CheckResult { won: true });
             s = s
                 .shot("collection_ninja_win")
-                .click_world(91., -56.)
+                .click_world(163., -104.)
                 .wait(5);
             s.0.push(Step::CheckSessionLevel(2));
             s
@@ -1054,7 +1057,21 @@ fn script_for(scene: &str) -> Option<Script> {
                 Step::ReleaseMouse,
                 Step::CheckResult { won: true },
             ]);
-            s.shot("collection_dragon_win")
+            s = s
+                .shot("collection_dragon_win")
+                .click_world(0., -104.)
+                .wait(5);
+            s.0.push(Step::CheckSessionLevel(1));
+            s
+        }
+        "collection_dragon_pause" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .enter(GameKind::Dragon, 1)
+                .tap(InputAction::Primary)
+                .tap(InputAction::Start);
+            s.0.push(Step::CheckPaused(true));
+            s.shot("collection_dragon_pause")
         }
         "story_ruins" => game_scene(GameKind::Ruins, "story_ruins"),
         "collection_ruins_win" => {
@@ -1079,7 +1096,12 @@ fn script_for(scene: &str) -> Option<Script> {
                 ]);
             }
             s.0.push(Step::CheckResult { won: true });
-            s.shot("collection_ruins_win")
+            s = s
+                .shot("collection_ruins_win")
+                .tap(InputAction::Reset)
+                .wait(5);
+            s.0.push(Step::CheckSessionLevel(1));
+            s
         }
         "game_ruins" => {
             let mut s = Script::default()
@@ -1381,6 +1403,8 @@ const ALL_SCENES: &[&str] = &[
     "menu_classic_page2",
     "collection_ninja_win",
     "collection_dragon_win",
+    "collection_dragon_pause",
+    "collection_knight_lost",
     "story_ruins",
     "game_ruins",
     "game_spirits",
@@ -1543,7 +1567,12 @@ pub(super) struct CapturePlugin {
 impl Plugin for CapturePlugin {
     fn build(&self, app: &mut App) {
         let mut steps = Vec::new();
-        if matches!(
+        if self.scene == "islands_wide" {
+            steps.push(Step::SetDisplay(DisplayMode::Widescreen16x9));
+            for scene in ISLAND_SCENES {
+                steps.extend(script_for(scene).expect("注册的场景必须有脚本").0);
+            }
+        } else if matches!(
             self.scene.as_str(),
             "all" | "boards" | "storybook" | "collection" | "collection_checks" | "islands"
         ) {
@@ -1571,6 +1600,8 @@ impl Plugin for CapturePlugin {
                                     | "collection_spirits_win"
                                     | "collection_spirits_wide"
                                     | "collection_dragon_win"
+                                    | "collection_dragon_pause"
+                                    | "collection_knight_lost"
                             )
                     }
                     "collection" => {
@@ -1791,6 +1822,13 @@ fn drive_capture(
                 if *won {
                     assert!(save.unlocked_levels[result.kind.index()] >= (result.level + 1).min(result.kind.max_level()));
                     let persisted = SaveData::load();
+                    if result.kind.has_challenges() {
+                        let mask = persisted.level_stars(result);
+                        assert_eq!(mask & 1, 1);
+                        if result.kind == GameKind::Dragon {
+                            assert_eq!(mask, 7);
+                        }
+                    }
                     assert!(persisted.high_scores[result.kind.index()] >= result.score);
                     assert!(persisted.unlocked_levels[result.kind.index()] >= (result.level + 1).min(result.kind.max_level()));
                 }

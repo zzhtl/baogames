@@ -431,7 +431,9 @@ fn build_library(view: &mut View, save: &SaveData, selected: GameKind, ui: &Menu
         view.label(&caption, pos.x + 97.0, pos.y + 55.0, 15.0, storybook::MUTED);
         if ui.category != GameCategory::Board {
             for index in 0..kind.max_level() {
-                let color = if index < unlocked {
+                let color = if save.stars[kind.index()][index as usize] == 7 {
+                    Color::srgb(0.94, 0.56, 0.08)
+                } else if index < unlocked {
                     storybook::PINE
                 } else {
                     Color::srgb(0.83, 0.79, 0.65)
@@ -543,6 +545,26 @@ fn stage_options(view: &mut View, save: &SaveData, selected: GameKind, ui: &Menu
     let index = selected.index();
     let unlocked = save.unlocked_levels[index].min(selected.max_level());
     let level = save.selected_levels[index].clamp(1, unlocked);
+    if selected.has_challenges() {
+        let earned: u32 = save.stars[index].iter().map(|m| m.count_ones()).sum();
+        view.picture(
+            view.art.story.collection.token(4, 24.),
+            Vec2::new(1090., 377.),
+            4.2,
+        );
+        view.label(
+            &format!("{earned} / {}", selected.max_level() * 3),
+            1109.,
+            377.,
+            17.,
+            storybook::PINE,
+        );
+        let current = save.stars[index][level as usize - 1];
+        for i in 0..3 {
+            let star = view.art.story.challenge_star(current, i, 22.);
+            view.picture(star, Vec2::new(860. + i as f32 * 22., 460.), 4.2);
+        }
+    }
     view.label("最高得分", 848.0, 377.0, 14.0, storybook::MUTED);
     view.label(
         &format!("{:06}", save.high_scores[index]),

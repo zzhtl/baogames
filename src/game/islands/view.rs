@@ -5,7 +5,7 @@ use super::{Game, Stage, brawl, dive, glide, mine, paint, ruins, spirits};
 use super::{dragon, escort, knight, mage, ninja};
 use crate::common::render::{UiFont, pixel_font, set_text};
 use crate::common::settings::{InputAction, InputBindings};
-use crate::game::model::{GameEntity, GameKind, GameSession};
+use crate::game::model::{GameEntity, GameKind, GameSession, SaveData};
 use crate::game::storybook::collection::Light;
 use crate::game::storybook::{CREAM, HONEY, INK, StoryArt, TileArt};
 use bevy::image::ImageSampler;
@@ -47,10 +47,10 @@ pub(in crate::game) fn setup_stage(
     };
     commands.spawn((bg, Transform::from_xyz(0., 0., -10.), GameEntity));
     // 九宫格裁切信息会留在实体上，面板和普通精灵要分别复用。
-    for _ in 0..256 {
+    for _ in 0..300 {
         commands.spawn((Sprite::default(), Visibility::Hidden, Picture, GameEntity));
     }
-    for _ in 0..40 {
+    for _ in 0..56 {
         commands.spawn((Sprite::default(), Visibility::Hidden, Panel, GameEntity));
     }
     for _ in 0..32 {
@@ -136,6 +136,12 @@ impl Draw<'_> {
     }
 
     fn intro(&mut self, stage: &Stage, session: &GameSession) {
+        let goals = stage.goals(session);
+        self.panel(Vec2::new(34., 241.), Vec2::new(302., 38.), NAVY, 14.);
+        for (i, (x, label)) in [-73., 17., 126.].into_iter().zip(goals.names).enumerate() {
+            self.token(4, Vec2::new(x - if i == 0 { 30. } else { 45. }, 241.), 20.);
+            (self.text)(label, Vec2::new(x, 241.), 15., CREAM);
+        }
         let bob = 4. * (self.t * 2.8).sin();
         for (x, color) in [(-137., ICE), (137., HONEY)] {
             let at = Vec2::new(x, 80.);
@@ -226,7 +232,7 @@ impl Draw<'_> {
                 (
                     &mine::CHAPTERS[..],
                     format!(
-                        "{} 跳跃   {} 钻墙   悬石先跳再钻   三宝石换护罩",
+                        "{} 跳跃   {} 钻墙   跳起再钻拿金晶   三连得护罩",
                         self.primary, self.secondary
                     ),
                     "开车",
@@ -367,7 +373,7 @@ type SpriteParts<'a> = (&'a mut Sprite, &'a mut Transform, &'a mut Visibility);
 type LabelsOnly = (With<Label>, Without<Picture>, Without<Panel>);
 
 pub(in crate::game) fn render(
-    (stage, session): (Res<Stage>, Res<GameSession>),
+    (stage, session, save): (Res<Stage>, Res<GameSession>, Res<SaveData>),
     art: Res<StoryArt>,
     bindings: Res<InputBindings>,
     (mut images, mut floor): (ResMut<Assets<Image>>, Local<Option<Handle<Image>>>),
@@ -417,16 +423,21 @@ pub(in crate::game) fn render(
     };
     let pos = Vec2::new(-234., 241.);
     draw.panel(pos, Vec2::new(212., 38.), NAVY, 14.);
+    let mask = if stage.ready {
+        save.level_stars(&session)
+    } else {
+        stage.goals(&session).mask
+    };
     (draw.text)(
-        &format!(
-            "{}    第 {:02} 关",
-            session.kind.short_title(),
-            session.level
-        ),
-        pos,
-        18.,
+        &format!("{}  {:02} 关", session.kind.short_title(), session.level),
+        pos - Vec2::X * 32.,
+        16.,
         CREAM,
     );
+    for i in 0..3 {
+        let at = Vec2::new(-181. + i as f32 * 19., 241.);
+        (draw.sprite)(art.challenge_star(mask, i, 20.), at, 18., 0.);
+    }
     if stage.ready {
         draw.intro(&stage, &session);
     } else {
@@ -460,6 +471,7 @@ impl Draw<'_> {
     fn ruins(&mut self, game: &ruins::Ruins, session: &GameSession, frame: u32) {
         let bob = (self.t * 4.).sin();
         let gold = Color::srgb(1., 0.85, 0.33);
+        self.motes(MINT);
         if let Some((p, t)) = game.curse {
             self.disc(p, Vec2::splat(110.), FIRE.with_alpha(0.37), 0.);
             self.ring(p, 55., FIRE, 0.1);
@@ -471,12 +483,17 @@ impl Draw<'_> {
             }
         }
         if game.echo > 0 {
-            self.burst(
-                game.bells[game.rung - 1],
-                121.,
-                1. - game.echo as f32 / 32.,
-                HONEY,
-            );
+            let center = game.bells[game.rung - 1];
+            let t = 1. - game.echo as f32 / 32.;
+            for offset in [0., 0.23, 0.46] {
+                if t > offset {
+                    self.ring(center, (t - offset) * 149., HONEY.with_alpha(1. - t), 0.);
+                }
+            }
+            for i in 0..8 {
+                let dir = Vec2::from_angle(i as f32 * std::f32::consts::FRAC_PI_4 + t * 0.56);
+                self.spark(center + dir * (40. + t * 59.), 33. * (1. - t), HONEY);
+            }
         }
         for &p in &game.pillars {
             self.shadow(p - Vec2::Y * 20., 54.);
@@ -489,6 +506,9 @@ impl Draw<'_> {
                 70.. => (30., HONEY),
                 _ => (16., NAVY.with_alpha(0.4)),
             };
+            if (70..108).contains(&phase) {
+                self.ring(p, 29. + (108 - phase) as f32 * 0.45, FIRE, 0.2);
+            }
             self.disc(p, Vec2::splat(57.), color, 0.);
             (self.sprite)(self.art.collection.token(17, size), p, 0.2, 0.);
         }
@@ -520,7 +540,7 @@ impl Draw<'_> {
             }
             self.shadow(p - Vec2::Y * 20., 46.);
             if i < game.rung {
-                self.token(4, p, 30.);
+                (self.sprite)(self.art.collection.token(4, 30.), p, 1., 0.);
             } else {
                 (self.sprite)(
                     self.art
@@ -580,6 +600,9 @@ impl Draw<'_> {
                 );
             }
         }
+        if game.dash > 0 {
+            self.meter(p - Vec2::Y * 34., 44., 1. - game.dash as f32 / 60., MINT);
+        }
         self.shadow(p - Vec2::Y * 19., 53.);
         let mut hero = self.art.collection.islander(8, 60.);
         if game.hurt > 0 && game.hurt % 10 < 5 {
@@ -616,7 +639,19 @@ impl Draw<'_> {
             CREAM,
         );
         let hint =
-            if game.open() {
+            if game.chain_time > 0
+                && game.curse.is_none()
+                && !game
+                    .ghosts
+                    .iter()
+                    .any(|g| g.ward && g.pos.distance(game.pos) < 95.)
+            {
+                format!(
+                    "{} 秒内敲 {} 号铃，连响加分",
+                    game.chain_time.min(300).div_ceil(60),
+                    game.rung + 1
+                )
+            } else if game.open() {
                 "风铃齐鸣，走进金色拱门".into()
             } else if game.ghosts.iter().any(|g| {
                 g.ward && (g.pos.distance(game.pos) < 123. || game.rung == game.bells.len())
@@ -673,6 +708,22 @@ impl Draw<'_> {
         let turn = Vec2::new(34., 241.);
         let colors = [MINT, FIRE, ICE];
         let combo = d.linked() && d.choice == 2;
+        self.motes(colors[d.ally]);
+        if combo && d.animation > 0 {
+            let t = (48 - d.animation) as f32 / 48.;
+            let strength = (t * std::f32::consts::PI).sin();
+            for (i, tint) in colors.into_iter().enumerate() {
+                let angle = t * 3.8 + i as f32 * 2.094;
+                let at = Vec2::from_angle(angle) * Vec2::new(94., 71.);
+                self.glow(at, 221., tint.with_alpha(strength * 0.88), 0.);
+                if t < 0.38 && i != d.ally {
+                    let side = if i == (d.ally + 1) % 3 { 1. } else { -1. };
+                    let companion = Vec2::new(-274. + 65. * t, 12. + side * 56.);
+                    self.actor(i, companion, 80., false, -side * 0.08);
+                }
+            }
+            self.ring(Vec2::ZERO, 119. * strength, HONEY.with_alpha(strength), 1.);
+        }
         self.panel(turn, Vec2::new(302., 38.), NAVY, 14.);
         (self.text)(
             &format!("回合 {}    ·    星印", d.turn + 1),
@@ -711,7 +762,9 @@ impl Draw<'_> {
                 Color::WHITE,
             );
             self.meter(Vec2::new(x, 162.), 276., hp as f32 / max as f32, color);
-            let hint = if enemy {
+            let hint = if enemy && d.animation > 0 && (combo || d.heavy() && d.choice == 1) {
+                "反击已被打断".into()
+            } else if enemy {
                 format!(
                     "下招   {}   ·   {} 点伤害",
                     if d.heavy() { "重击" } else { "突袭" },
@@ -799,7 +852,17 @@ impl Draw<'_> {
                 self.ring(at, 97., MINT, 3.1);
                 self.slash(at, 94., 0., ICE);
             }
-            self.actor(i, at, if i == 7 { 212. } else { 190. }, enemy, dx * 0.002);
+            if enemy && d.choice == 0 && d.advantage() && (14..=30).contains(&d.animation) {
+                self.panel(Vec2::new(0., 88.), Vec2::new(90., 28.), NAVY, 14.);
+                (self.text)("属性克制", Vec2::new(0., 88.), 16., HONEY);
+            }
+            let size = if i == 7 { 212. } else { 190. };
+            let zoom = if combo && !enemy {
+                1. + lunge * 0.12
+            } else {
+                1.
+            };
+            self.actor(i, at, size * zoom, enemy, dx * 0.002);
             if shake > 0. && casting {
                 let token = if guard && !enemy {
                     21
@@ -904,6 +967,9 @@ impl Draw<'_> {
         self.glow(p, 162., owner, -1.);
         self.ring(p, 42., NAVY, 0.);
         self.ring(p, 39., owner, 0.1);
+        if remaining <= 120 {
+            self.ring(p, 40. + remaining as f32 * 0.39, CREAM.with_alpha(0.9), 0.2);
+        }
         for i in 0..6 {
             let dir = Vec2::from_angle(self.t * 1.9 + i as f32 * std::f32::consts::FRAC_PI_3);
             self.spark(p + dir * 42., 19., CREAM);
@@ -934,6 +1000,12 @@ impl Draw<'_> {
             if robot.wave > 0 {
                 let radius = paint::RADIUS[i] as f32;
                 let f = robot.wave as f32 / 24.;
+                for j in 0..14 {
+                    let dir = Vec2::from_angle(j as f32 * 2.4);
+                    let drop =
+                        robot.center + dir * radius * (1. - f * f) * (0.82 + (j % 4) as f32 * 0.1);
+                    self.disc(drop, Vec2::splat(16. * f), color, 1.);
+                }
                 self.burst(robot.center, radius, 1. - f, color);
                 self.ring(
                     robot.center,
@@ -975,7 +1047,12 @@ impl Draw<'_> {
         let time = (DURATION - frame).div_ceil(60);
         self.panel(Vec2::new(34., 241.), Vec2::new(302., 38.), NAVY, 14.);
         (self.text)(
-            &format!("剩余  {time:02} 秒"),
+            &if time <= 5 {
+                let lead = game.percent(0) - game.percent(1);
+                format!("{time} 秒   ·   青队 {lead:+.1}%")
+            } else {
+                format!("剩余  {time:02} 秒")
+            },
             Vec2::new(34., 241.),
             21.,
             if time <= 5 { CORAL } else { CREAM },

@@ -6,7 +6,7 @@ use crate::common::constants::SAVE_FILE;
 use crate::common::settings::UserSettings;
 
 const SAVE_MAGIC: [u8; 4] = *b"BAOG";
-const SAVE_VERSION: u16 = 9;
+const SAVE_VERSION: u16 = 10;
 
 /// 经典占 0..8 和 38..50，益智占 8..26 和 32..38，棋类保持在 26..32。
 ///
@@ -559,6 +559,10 @@ impl GameKind {
         )
     }
 
+    pub(super) const fn has_challenges(self) -> bool {
+        self.is_adventure() || matches!(self, Self::Rally)
+    }
+
     pub(super) const fn max_level(self) -> u8 {
         match self {
             GameKind::SuperMario => 4,
@@ -583,8 +587,58 @@ impl GameKind {
 #[derive(Resource)]
 pub(super) struct SelectedGame(pub(super) GameKind);
 
+/// 三个目标从左到右固定对应通关、技巧、进阶。只有通关时才合并到存档。
+#[derive(Clone, Copy)]
+pub(super) struct Goals {
+    pub names: [&'static str; 3],
+    pub mask: u8,
+}
+
+impl Goals {
+    pub fn new(won: bool, skill: (&'static str, bool), mastery: (&'static str, bool)) -> Self {
+        Self {
+            names: ["通关", skill.0, mastery.0],
+            mask: u8::from(won) | (u8::from(skill.1) << 1) | (u8::from(mastery.1) << 2),
+        }
+    }
+}
+
+/// 短按最多保留五个固定步，能执行时只消费一次。
+#[derive(Default)]
+pub(super) struct TapBuffer(u8);
+
+impl TapBuffer {
+    pub fn take(&mut self, pressed: bool, ready: bool) -> bool {
+        if pressed {
+            self.0 = 5;
+        }
+        if self.0 == 0 {
+            return false;
+        }
+        self.0 = if ready { 0 } else { self.0 - 1 };
+        ready
+    }
+}
+
 #[derive(Resource, Clone, Serialize, Deserialize)]
-pub(super) struct SaveData<const N: usize = SAVE_SLOTS> {
+pub(super) struct SaveData {
+    #[serde(with = "slots")]
+    pub(super) high_scores: [u32; SAVE_SLOTS],
+    #[serde(with = "slots")]
+    pub(super) unlocked_levels: [u8; SAVE_SLOTS],
+    #[serde(with = "slots")]
+    pub(super) selected_levels: [u8; SAVE_SLOTS],
+    pub(super) settings: UserSettings,
+    pub(super) age_tier: AgeTier,
+    pub(super) board_mode: BoardMode,
+    pub(super) difficulty: Difficulty,
+    #[serde(with = "slots")]
+    pub(super) stars: [[u8; 20]; SAVE_SLOTS],
+}
+
+/// v6 到 v9 只有槽位数不同，旧档没有逐关挑战。
+#[derive(Serialize, Deserialize)]
+struct SaveDataV9<const N: usize> {
     #[serde(with = "slots")]
     pub(super) high_scores: [u32; N],
     #[serde(with = "slots")]
@@ -592,7 +646,6 @@ pub(super) struct SaveData<const N: usize = SAVE_SLOTS> {
     #[serde(with = "slots")]
     pub(super) selected_levels: [u8; N],
     pub(super) settings: UserSettings,
-    /// 益智游戏的年龄档。放在结构尾部，后续版本继续往尾部追加。
     pub(super) age_tier: AgeTier,
     pub(super) board_mode: BoardMode,
     pub(super) difficulty: Difficulty,
@@ -625,6 +678,7 @@ impl Default for SaveData {
             age_tier: AgeTier::default(),
             board_mode: BoardMode::default(),
             difficulty: Difficulty::default(),
+            stars: [[0; 20]; SAVE_SLOTS],
         }
     }
 }
@@ -749,6 +803,7 @@ impl SaveData {
         {
             let mut data = match header.version {
                 SAVE_VERSION => bincode::deserialize::<SaveEnvelope>(bytes).ok()?.data,
+                9 => Self::expand_slots::<50>(bytes)?,
                 8 => Self::expand_slots::<43>(bytes)?,
                 7 => Self::expand_slots::<40>(bytes)?,
                 6 => Self::expand_slots::<38>(bytes)?,
@@ -815,7 +870,7 @@ impl SaveData {
     }
 
     fn expand_slots<const N: usize>(bytes: &[u8]) -> Option<Self> {
-        let old = bincode::deserialize::<SaveEnvelope<SaveData<N>>>(bytes)
+        let old = bincode::deserialize::<SaveEnvelope<SaveDataV9<N>>>(bytes)
             .ok()?
             .data;
         let mut data = Self {
@@ -862,6 +917,20 @@ impl SaveData {
         data
     }
 
+    pub(super) fn level_stars(&self, session: &GameSession) -> u8 {
+        self.stars[session.kind.index()][session.level as usize - 1]
+    }
+
+    pub(super) fn record_challenge(&mut self, session: &GameSession, goals: Goals) {
+        let i = session.kind.index();
+        self.high_scores[i] = self.high_scores[i].max(session.score);
+        if session.won {
+            let next = (session.level + 1).min(session.kind.max_level());
+            self.unlocked_levels[i] = self.unlocked_levels[i].max(next);
+            self.stars[i][session.level as usize - 1] |= goals.mask;
+        }
+    }
+
     pub(super) fn store(&self) {
         let envelope = SaveEnvelope {
             magic: SAVE_MAGIC,
@@ -884,6 +953,16 @@ impl SaveData {
         for (index, kind) in GameKind::ALL.iter().copied().enumerate() {
             let max = kind.max_level();
             self.unlocked_levels[index] = self.unlocked_levels[index].clamp(1, max);
+            for (level, stars) in self.stars[index].iter_mut().enumerate() {
+                *stars = if kind.has_challenges()
+                    && level < self.unlocked_levels[index] as usize
+                    && *stars & 1 != 0
+                {
+                    *stars & 7
+                } else {
+                    0
+                };
+            }
             self.selected_levels[index] = self.selected_levels[index]
                 .clamp(1, self.unlocked_levels[index]);
         }
@@ -1162,7 +1241,7 @@ mod save_tests {
 
     #[test]
     fn v7_preserves_unchanged_games_and_settings() {
-        let mut old = SaveData::<40> {
+        let mut old = SaveDataV9::<40> {
             high_scores: std::array::from_fn(|i| 100 + i as u32),
             unlocked_levels: [1; 40],
             selected_levels: [1; 40],
@@ -1197,8 +1276,49 @@ mod save_tests {
     }
 
     #[test]
+    fn v9_keeps_all_scores_and_levels_then_v10_round_trips_stars() {
+        let old = SaveDataV9::<50> {
+            high_scores: std::array::from_fn(|i| 321 + i as u32),
+            unlocked_levels: std::array::from_fn(|i| GameKind::ALL[i].max_level()),
+            selected_levels: std::array::from_fn(|i| GameKind::ALL[i].max_level()),
+            settings: UserSettings {
+                music_volume: 0.25,
+                ..Default::default()
+            },
+            age_tier: AgeTier::Senior,
+            board_mode: BoardMode::Computer,
+            difficulty: Difficulty::Hard,
+        };
+        let bytes = bincode::serialize(&SaveEnvelope {
+            magic: SAVE_MAGIC,
+            version: 9,
+            data: &old,
+        })
+        .unwrap();
+        assert!(SaveData::decode(&bytes[..bytes.len() - 1]).is_none());
+        let mut data = SaveData::decode(&bytes).unwrap();
+        assert_eq!(data.high_scores, old.high_scores);
+        assert_eq!(data.unlocked_levels, old.unlocked_levels);
+        assert_eq!(data.selected_levels, old.selected_levels);
+        assert_eq!(data.settings.music_volume, 0.25);
+        assert_eq!(data.stars, [[0; 20]; SAVE_SLOTS]);
+        let i = GameKind::Mine.index();
+        data.stars[i][19] = 5;
+        data.stars[i][18] = 255;
+        let bytes = bincode::serialize(&SaveEnvelope {
+            magic: SAVE_MAGIC,
+            version: SAVE_VERSION,
+            data,
+        })
+        .unwrap();
+        let loaded = SaveData::decode(&bytes).unwrap();
+        assert_eq!(&loaded.stars[i][18..], &[7, 5]);
+        assert!(SaveData::decode(&bytes[..bytes.len() - 1]).is_none());
+    }
+
+    #[test]
     fn v8_replaces_only_the_three_retired_games_and_preserves_island_progress() {
-        let mut old = SaveData::<43> {
+        let mut old = SaveDataV9::<43> {
             high_scores: std::array::from_fn(|i| 200 + i as u32),
             unlocked_levels: [1; 43],
             selected_levels: [1; 43],

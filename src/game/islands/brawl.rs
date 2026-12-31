@@ -22,13 +22,13 @@ pub(super) const LIMIT: u32 = 75 * 60;
 #[derive(Clone, Copy)]
 pub(super) struct Fighter {
     pub pos: Vec2,
-    speed: Vec2,
+    pub speed: Vec2,
     pub lives: u8,
     pub damage: u16,
     pub fist: u8,
     pub stunned: u8,
     pub face: f32,
-    jumps: u8,
+    pub jumps: u8,
 }
 
 impl Fighter {
@@ -113,6 +113,7 @@ pub(super) struct Brawl {
     pub impact: u8,
     pub contact: Vec2,
     pub finisher: bool,
+    pub finished_combo: bool,
     armored: bool,
 }
 
@@ -144,6 +145,7 @@ impl Brawl {
             impact: 0,
             contact: Vec2::ZERO,
             finisher: false,
+            finished_combo: false,
             armored: level >= 5,
         }
     }
@@ -203,6 +205,7 @@ impl Brawl {
                 self.contact = wolf.pos + Vec2::Y * 38.;
                 self.impact = if finisher { 23 } else { 14 };
                 self.finisher = finisher;
+                self.finished_combo |= finisher;
                 let force = if finisher {
                     38
                 } else if hero.jumps > 0 {
@@ -251,7 +254,7 @@ impl Brawl {
             } else if s.won {
                 "守擂成功"
             } else if frame >= LIMIT {
-                "擂台赛超时"
+                "超时，连打三拳击飞对手"
             } else {
                 "试试二段跳回场"
             };

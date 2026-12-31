@@ -40,6 +40,8 @@ pub(super) struct Mage {
     pub reload: u8,
     pub runes: [bool; 3],
     pub blast: Option<(u8, u8)>,
+    pub detonated: bool,
+    pub hits: u8,
     pub hurt: u8,
     next: u32,
 }
@@ -55,6 +57,8 @@ impl Mage {
             reload: 0,
             runes: [false; 3],
             blast: None,
+            detonated: false,
+            hits: 0,
             hurt: 0,
             next: 1,
         }
@@ -143,8 +147,11 @@ impl Mage {
             {
                 *rune = false;
                 self.blast = Some((lane as u8, 26));
+                self.detonated = true;
+                self.hits = 0;
                 for enemy in &mut self.enemies {
-                    if enemy.lane as usize == lane {
+                    if enemy.lane as usize == lane && enemy.hp > 0 {
+                        self.hits += 1;
                         enemy.hp = enemy.hp.saturating_sub(4);
                     }
                 }
@@ -173,7 +180,11 @@ impl Mage {
             let title = if s.won {
                 "星塔守住了"
             } else {
-                "星塔失守"
+                if self.mana >= 60 {
+                    "多路告急，及时冰封"
+                } else {
+                    "优先守住离塔最近的一路"
+                }
             };
             s.status = format!("{title}  ·  {} 分", s.score);
         }
@@ -216,8 +227,11 @@ mod tests {
                 giant: false,
             });
         }
+        let in_lane = g.enemies.iter().filter(|e| e.lane == 1).count();
         g.step(default(), &mut s, 3);
         assert!(!g.runes[1]);
+        assert!(g.detonated);
+        assert_eq!(g.hits as usize, in_lane);
         assert_eq!(g.enemies.iter().filter(|e| e.x <= RUNE_X).count(), 1);
     }
 

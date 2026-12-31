@@ -76,6 +76,8 @@ pub(super) struct Paint {
     pub area: [usize; 2],
     pub available: usize,
     pub beacon: Vec2,
+    pub captured: bool,
+    pub splashed: bool,
     pub flare: Option<(Vec2, u8, u8)>,
     target: usize,
     visited: [u32; 45],
@@ -93,6 +95,8 @@ impl Paint {
             area: [0; 2],
             available: W * H,
             beacon: cell(22),
+            captured: false,
+            splashed: false,
             flare: None,
             target: 26,
             visited: [0; 45],
@@ -242,6 +246,7 @@ impl Paint {
 
     fn pulse(&mut self, frame: u32) {
         if let Some(team) = self.owner() {
+            self.captured |= team == CYAN;
             let charge = self.robots[team as usize].charge;
             self.stamp(self.beacon, 107, team);
             self.robots[team as usize].charge = charge;
@@ -277,6 +282,7 @@ impl Paint {
             14,
         );
         let level = session.level;
+        self.splashed |= splash;
         let rival = self.rival_direction(frame, level);
         self.brush(
             PINK,
@@ -302,7 +308,11 @@ impl Paint {
             } else if session.won {
                 "赢得彩旗！"
             } else {
-                "粉队领先"
+                if self.captured {
+                    "喷掉粉色地盘"
+                } else {
+                    "倒数前抢圈"
+                }
             };
             session.status = format!("{result}    青 {}  ·  粉 {}", self.area[0], self.area[1]);
         }
@@ -434,6 +444,7 @@ mod tests {
             }
             check_area(&game);
             assert!(s.won, "第 {level} 关 {:?}", game.area);
+            assert!(game.splashed && game.captured, "第 {level} 关");
         }
     }
 }

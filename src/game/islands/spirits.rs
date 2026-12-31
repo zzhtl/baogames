@@ -40,6 +40,8 @@ pub(super) struct Duel {
     pub max_hp: u16,
     pub charge: u8,
     pub seals: u8,
+    pub combined: bool,
+    pub countered: bool,
     pub choice: usize,
     pub turn: usize,
     pub animation: u8,
@@ -58,6 +60,8 @@ impl Duel {
             max_hp,
             charge: 0,
             seals: 0,
+            combined: false,
+            countered: false,
             choice: 0,
             turn: 0,
             animation: 0,
@@ -128,6 +132,8 @@ impl Duel {
                         2 => self.special(),
                         _ => self.strike(),
                     };
+                    self.combined |= self.choice == 2 && self.linked();
+                    self.countered |= self.choice == 1 && self.heavy();
                     self.foe_hp = self.foe_hp.saturating_sub(damage);
                     self.message = if self.choice == 2 && self.linked() {
                         "三星灵合击！造成 48 点伤害，打断对手反击".into()
@@ -178,7 +184,8 @@ impl Duel {
                         let result = match (session.won, self.level) {
                             (true, 10) => "云龙苏醒，月湖重现星光",
                             (true, _) => "获得了守护者的信任",
-                            _ => "试试在重击时格挡",
+                            _ if self.heavy() => "重击回合，用格挡反弹",
+                            _ => "换水伙伴减伤，木伙伴回血",
                         };
                         session.status = format!("{result}  ·  {} 回合", self.turn + 1);
                     } else {
@@ -260,6 +267,7 @@ mod tests {
         play(&mut d, &mut s, 2);
         assert_eq!((d.hp, d.foe_hp, d.charge), (hp, foe - 48, 0));
         assert!(!d.linked());
+        assert!(d.combined && d.countered);
     }
 
     #[test]

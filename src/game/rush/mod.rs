@@ -4,7 +4,7 @@ mod road;
 mod track;
 mod view;
 
-use super::model::{GameSession, SaveData};
+use super::model::{GameSession, Goals, SaveData, TapBuffer};
 use super::pointer::GamePointer;
 use crate::common::audio::{PlaySfx, SfxKind};
 use crate::common::input::ActionState;
@@ -39,14 +39,24 @@ struct Controls {
 pub(super) struct RushStage {
     race: Rally,
     controls: Controls,
+    jump: TapBuffer,
     ready: bool,
 }
 
 impl RushStage {
+    pub(super) fn goals(&self, won: bool) -> Goals {
+        Goals::new(
+            won,
+            ("穿过双环", self.race.rings >= 2),
+            ("翻滚落地", self.race.tricks > 0),
+        )
+    }
+
     fn new(level: u8) -> Self {
         Self {
             race: Rally::new(level),
             controls: default(),
+            jump: default(),
             ready: true,
         }
     }
@@ -63,6 +73,7 @@ pub(super) fn sample(
         |action| actions.just_pressed(PlayerSlot::One, action) || pointer.action == Some(action);
     if session.paused || session.finished || just(Start) || just(Back) {
         stage.controls = default();
+        stage.jump = default();
         return;
     }
     if just(Reset) {
@@ -117,7 +128,11 @@ fn tick(
     session: &mut GameSession,
     save: &mut SaveData,
 ) -> Option<SfxKind> {
-    let input = stage.controls;
+    let mut input = stage.controls;
+    input.primary = stage.jump.take(
+        input.primary && stage.race.roll.is_none(),
+        stage.race.hop <= dt,
+    );
     // 单次动作只交给第一帧物理步，持续转向、刹车和漂移在后续步仍然生效。
     stage.controls = Controls {
         steer: input.steer,
@@ -131,19 +146,25 @@ fn tick(
         session.finished = true;
         session.won = k.rank() <= k.target();
         session.score = k.score();
-        session.status = format!(
-            "第 {} 名 · 穿环 {} · 翻滚 {} · {:.1} 秒",
-            k.rank(),
-            k.rings,
-            k.tricks,
-            k.time
-        );
-        let index = session.kind.index();
-        save.high_scores[index] = save.high_scores[index].max(session.score);
-        if session.won {
-            let next = (session.level + 1).min(session.kind.max_level());
-            save.unlocked_levels[index] = save.unlocked_levels[index].max(next);
-        }
+        session.status = if session.won {
+            format!(
+                "第 {} 名 · 穿环 {} · 翻滚 {} · {:.1} 秒",
+                k.rank(),
+                k.rings,
+                k.tricks,
+                k.time
+            )
+        } else {
+            let tip = if k.failed_roll {
+                "跳台起飞后尽早翻滚"
+            } else if k.rings == 0 {
+                "对准橙色跳台穿环加速"
+            } else {
+                "尾流蓄满再变道超车"
+            };
+            format!("第 {} 名，目标{} · {tip}", k.rank(), k.target_label())
+        };
+        save.record_challenge(session, stage.goals(session.won));
     }
     sound
 }
@@ -173,6 +194,8 @@ mod tests {
             stage.ready = false;
             let k = &mut stage.race;
             k.speed = 27.;
+            k.rings = 2;
+            k.tricks = 1;
             k.distance = k.finish() - 0.1;
             if !won {
                 k.rivals = [k.finish() + 1.; 3];
@@ -180,6 +203,10 @@ mod tests {
             tick(1. / 60., &mut stage, &mut game, &mut save);
             assert!(game.finished && game.score > 0);
             assert_eq!(game.won, won);
+            assert_eq!(
+                save.stars[index][level as usize - 1],
+                if won { 7 } else { 0 }
+            );
             assert_eq!(save.high_scores[index], game.score);
             assert_eq!(save.high_scores.iter().sum::<u32>(), game.score);
             assert_eq!(save.unlocked_levels[index], (level + u8::from(won)).min(20));

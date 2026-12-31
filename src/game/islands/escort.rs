@@ -34,7 +34,11 @@ pub(super) struct Escort {
     pub left: u8,
     pub shield: u16,
     pub hurt: u8,
-    reload: u8,
+    pub reload: u8,
+    pub bank: f32,
+    pub chain: u8,
+    pub best_chain: u8,
+    pub reflected: bool,
     spawn: u16,
 }
 impl Escort {
@@ -56,6 +60,10 @@ impl Escort {
             shield: 0,
             hurt: 0,
             reload: 0,
+            bank: 0.,
+            chain: 0,
+            best_chain: 0,
+            reflected: false,
             spawn: 1,
         }
     }
@@ -70,6 +78,8 @@ impl Escort {
         self.hurt = self.hurt.saturating_sub(1);
         self.reload = self.reload.saturating_sub(1);
         let dir = c.direction(self.pos);
+        self.bank += (dir.y * 0.23 - self.bank) * 0.18;
+        let mut cause = "机械蜂突破防线，靠近飞艇开盾";
         self.pos = (self.pos + dir * 4.6).clamp(Vec2::new(-190., -169.), Vec2::new(140., 167.));
         if c.secondary && self.shield == 0 {
             self.shield = 365;
@@ -133,11 +143,14 @@ impl Escort {
             if p.distance(self.pos) <= if self.shield > 255 { 55. } else { 23. } {
                 if self.shield > 342 {
                     self.reflect = 22;
+                    self.reflected = true;
                     self.hp = self.hp.saturating_sub(4);
                     s.score += 160;
                     sound = Some(SfxKind::ExplosionBig);
                 } else if self.shield <= 255 && self.hurt == 0 {
                     self.hurt = 60;
+                    cause = "被蜂刺击中，贴近时开盾反弹";
+                    self.chain = 0;
                     s.lives -= 1;
                     sound = Some(SfxKind::Deny);
                 }
@@ -155,7 +168,9 @@ impl Escort {
                 self.impact = Some((d.pos, 14));
                 d.hp -= 1;
                 if d.hp == 0 {
-                    s.score += 100;
+                    self.chain = self.chain.saturating_add(1);
+                    self.best_chain = self.best_chain.max(self.chain);
+                    s.score += 100 + 20 * u32::from((self.chain - 1).min(5));
                     if self.shield <= 255 {
                         self.shield = self.shield.saturating_sub(60);
                     }
@@ -181,7 +196,11 @@ impl Escort {
                 return false;
             }
             if d.pos.x < -233. || d.pos.distance(self.pos) < 37. {
+                self.chain = 0;
                 if self.hurt == 0 && self.shield <= 255 {
+                    if d.pos.x >= -233. {
+                        cause = "撞上机械蜂，拉开距离再射击";
+                    }
                     s.lives -= 1;
                     self.hurt = 60;
                     sound = Some(SfxKind::Deny);
@@ -193,11 +212,7 @@ impl Escort {
         if self.hp == 0 || s.lives <= 0 {
             s.finished = true;
             s.won = s.lives > 0;
-            let text = if s.won {
-                "邮件安全送达"
-            } else {
-                "护航失败，试试提前展开屏障"
-            };
+            let text = if s.won { "邮件安全送达" } else { cause };
             s.status = format!("{text}  ·  {} 分", s.score);
         }
         sound
@@ -219,6 +234,7 @@ mod tests {
             g.stingers.push((g.pos, Vec2::NEG_X));
             g.step(default(), &mut s, 1);
             assert_eq!(g.hp < g.max_hp, reflected);
+            assert_eq!(g.reflected, reflected);
             assert_eq!(s.lives, if age < 110 { 3 } else { 2 });
             assert!(g.stingers.is_empty());
         }

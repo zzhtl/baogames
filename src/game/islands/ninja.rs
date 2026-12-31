@@ -35,6 +35,7 @@ pub(super) struct Ninja {
     pub bushes: [IVec2; 3],
     pub turn: usize,
     pub cloak: bool,
+    pub used_smoke: bool,
     pub smoke: u8,
     pub hint: &'static str,
 }
@@ -58,6 +59,7 @@ impl Ninja {
             bushes: [IVec2::new(1 + n % 4, 0), IVec2::new(3, 3), IVec2::new(5, 1)],
             turn: 0,
             cloak: false,
+            used_smoke: false,
             smoke: if level < 8 { 2 } else { 1 },
             hint: if level >= 2 {
                 "钥匙和密令都要拿到"
@@ -116,6 +118,7 @@ impl Ninja {
         }
         let seen = self.lit(next) && !self.cloak;
         self.turn += 1;
+        self.used_smoke |= self.cloak;
         self.smoke -= u8::from(self.cloak);
         self.cloak = false;
         if self.turn == self.limit && (seen || next != EXIT || self.key.is_some() || !self.carrying)
@@ -156,6 +159,9 @@ impl Ninja {
             s.finished = true;
             s.won = true;
             s.score = 1000u32.saturating_sub(self.turn as u32 * 12) + s.lives as u32 * 100;
+            if !self.used_smoke && s.lives == 3 {
+                s.score += 250;
+            }
             s.status = format!("密令送达  ·  {} 步  ·  {} 分", self.turn, s.score);
         }
         Some(if found { SfxKind::Coin } else { SfxKind::Place })

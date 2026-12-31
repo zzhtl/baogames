@@ -1,10 +1,11 @@
 use super::RushStage;
+use super::rally::ROLL_DISTANCE;
 use super::road::{HALF_WIDTH, PLAYER_Y, Road};
 use super::track::{Item, Object};
 use crate::common::render::{UiFont, set_text};
 use crate::common::settings::{InputAction, PlayerBindings};
 use crate::game::hud::hud_text;
-use crate::game::model::GameEntity;
+use crate::game::model::{GameEntity, GameSession, SaveData};
 use crate::game::pointer::button;
 use crate::game::storybook::collection::Light;
 use crate::game::storybook::{CREAM, HONEY, INK, PINE, StoryArt};
@@ -28,6 +29,9 @@ pub(in crate::game) enum Readout {
     Pocket(&'static str),
     Effect,
 }
+
+#[derive(Component)]
+pub(in crate::game) struct RaceStar(usize);
 
 impl Item {
     fn label(self) -> (usize, &'static str) {
@@ -66,7 +70,7 @@ pub(in crate::game) fn setup_stage(
         GameEntity,
     ));
     // 复用视野中的树木、角色、投影和拾取物，避免每帧创建实体。
-    for _ in 0..160 {
+    for _ in 0..192 {
         commands.spawn((Sprite::default(), Visibility::Hidden, Billboard, GameEntity));
     }
     for (label, x, y, width) in [
@@ -81,7 +85,19 @@ pub(in crate::game) fn setup_stage(
                 ChildOf(root),
             ))
             .id();
-        hud_text(commands, font, panel, "", Vec2::ZERO, 17., CREAM, label);
+        let mut offset = Vec2::ZERO;
+        if matches!(label, Readout::Progress) {
+            offset.x = -32.;
+            for i in 0..3 {
+                commands.spawn((
+                    art.challenge_star(0, i, 20.),
+                    Transform::from_xyz(72. + 19. * i as f32, 0., 1.),
+                    RaceStar(i),
+                    ChildOf(panel),
+                ));
+            }
+        }
+        hud_text(commands, font, panel, "", offset, 16., CREAM, label);
     }
     let key = |action| bindings.binding(action).keyboard.label();
     let primary = key(InputAction::Primary);
@@ -121,8 +137,8 @@ pub(in crate::game) fn setup_stage(
     }
     let panel = commands
         .spawn((
-            art.rounded(Vec2::new(602., 108.), HONEY),
-            Transform::from_xyz(0., 158., 0.),
+            art.rounded(Vec2::new(602., 146.), HONEY),
+            Transform::from_xyz(0., 139., 0.),
             ChildOf(root),
             Panel::Start,
         ))
@@ -132,16 +148,44 @@ pub(in crate::game) fn setup_stage(
         font,
         panel,
         &format!("{title}   ·   点击或按 {primary} 出发"),
-        Vec2::Y * 30.,
+        Vec2::Y * 49.,
         22.,
         INK,
         (),
     );
-    hud_text(commands, font, panel, &instructions, Vec2::Y, 17., INK, ());
+    hud_text(
+        commands,
+        font,
+        panel,
+        &instructions,
+        Vec2::Y * 19.,
+        17.,
+        INK,
+        (),
+    );
+    let goals = stage.goals(false);
+    for (i, label) in goals.names.into_iter().enumerate() {
+        let x = (i as f32 - 1.) * 162.;
+        commands.spawn((
+            art.collection.token(4, 25.),
+            Transform::from_xyz(x - 49., -48., 1.),
+            ChildOf(panel),
+        ));
+        hud_text(
+            commands,
+            font,
+            panel,
+            label,
+            Vec2::new(x, -48.),
+            16.,
+            PINE,
+            (),
+        );
+    }
     for (x, (icon, text)) in [-165., 0., 165.].into_iter().zip(gifts) {
         commands.spawn((
             art.collection.token(icon, 35.),
-            Transform::from_xyz(x - 53., -30., 1.),
+            Transform::from_xyz(x - 53., -13., 1.),
             ChildOf(panel),
         ));
         hud_text(
@@ -149,13 +193,23 @@ pub(in crate::game) fn setup_stage(
             font,
             panel,
             text,
-            Vec2::new(x + 17., -30.),
+            Vec2::new(x + 17., -13.),
             16.,
             INK,
             (),
         );
     }
     commands.insert_resource(stage);
+}
+
+#[test]
+fn landing_advice_matches_the_distance_needed_for_one_roll() {
+    let mut stage = RushStage::new(1);
+    stage.ready = false;
+    stage.race.wings = 29.;
+    assert!(!readouts(&stage)[2].contains("来不及"));
+    stage.race.wings = 27.;
+    assert!(readouts(&stage)[2].contains("来不及"));
 }
 
 fn readouts(stage: &RushStage) -> [String; 3] {
@@ -166,13 +220,21 @@ fn readouts(stage: &RushStage) -> [String; 3] {
     } else if k.impact > 0. {
         "失速！注意路障和翻滚落地时机".into()
     } else if k.wings > 0. {
-        if k.roll.is_some() {
-            "翻滚中！保持航向，落地喷射".into()
-        } else if k.wings >= 31. {
+        if let Some(p) = k.roll {
+            if p >= 1. {
+                "翻滚完成！稳住方向，落地喷射".into()
+            } else {
+                format!("翻滚 {:.0}%   ·   距落地 {:.0} 米", p * 100., k.wings)
+            }
+        } else if k.wings >= ROLL_DISTANCE {
             "展翼！按跳跃翻滚，穿金环加速".into()
         } else {
             "准备着陆，来不及翻滚了！".into()
         }
+    } else if k.landed > 0. {
+        format!("漂亮着陆！第 {} 次翻滚喷射", k.tricks)
+    } else if k.overtake > 0. {
+        format!("超车成功！现在第 {} 名", k.rank())
     } else if k.draft >= 1. {
         "尾流蓄满！变道喷射超车".into()
     } else if k.draft > 0. {
@@ -211,7 +273,7 @@ fn readouts(stage: &RushStage) -> [String; 3] {
         )
     };
     [
-        format!("{}    第 {} / 4 名", k.track.name, k.rank()),
+        format!("{}  第 {} 名", k.track.name, k.rank()),
         format!(
             "{:.0} km/h    进度 {:.0}%",
             k.speed * 3.6,
@@ -223,6 +285,9 @@ fn readouts(stage: &RushStage) -> [String; 3] {
 
 pub(in crate::game) fn hud(
     stage: Res<RushStage>,
+    save: Res<SaveData>,
+    session: Res<GameSession>,
+    mut stars: Query<(&RaceStar, &mut Sprite)>,
     mut panels: Query<(&Panel, &mut Visibility)>,
     mut labels: Query<(&Readout, &mut Text2d)>,
 ) {
@@ -230,6 +295,17 @@ pub(in crate::game) fn hud(
         return;
     }
     let k = &stage.race;
+    let mask = if stage.ready {
+        save.level_stars(&session)
+    } else {
+        stage.goals(session.won).mask
+    };
+    for (index, mut sprite) in &mut stars {
+        let tint = StoryArt::star_tint(mask, index.0);
+        if sprite.color != tint {
+            sprite.color = tint;
+        }
+    }
     let held = k.held;
     let effect = k.effect.map(|(item, time)| {
         let ability = match item {
@@ -294,6 +370,12 @@ pub(in crate::game) fn render(
         *visibility = Visibility::Inherited;
     };
     let atlas = &art.collection;
+    for i in 0..6 {
+        let x = (i as f32 * 197. - 5. * k.time - 29. * k.turn(k.distance)).rem_euclid(1182.) - 591.;
+        let mut cloud = atlas.token(13, 68. + (i % 3) as f32 * 19.);
+        cloud.color = CREAM.with_alpha(0.58);
+        draw(cloud, x, 124. + (i as f32 * 4.).sin() * 45., -8., 0.);
+    }
     let shadow = |size| atlas.form(6, size, Color::srgba(0.13, 0.06, 0.12, 0.35));
     let spacing = road.focal * 0.7;
     let first = (road.distance / spacing).floor() as i32;
@@ -430,6 +512,38 @@ pub(in crate::game) fn render(
     draw(shadow(Vec2::new(183., 41.)), x, PLAYER_Y, 7., 0.);
     let aqua = Color::srgb(0.08, 0.91, 1.);
     let boost = k.using(Item::Turbo) || k.boost > 0.;
+    let turn = k.turn(k.distance);
+    if k.speed > 26. && turn.abs() > 0.1 {
+        for i in 0..10 {
+            let t = (k.time * 1.9 + i as f32 * 0.1).fract();
+            let streak = atlas.light(
+                Light::Glow,
+                Vec2::new(58. + 90. * t, 6.),
+                CREAM.with_alpha(0.7 * t),
+            );
+            draw(
+                streak,
+                -turn.signum() * (168. + t * 278.),
+                28. - t * 211.,
+                5.7,
+                turn.signum() * 0.68,
+            );
+        }
+    }
+    if k.landed > 0. {
+        let t = 1. - k.landed / 0.75;
+        draw(
+            atlas.light(
+                Light::Ring,
+                Vec2::new(155., 42.) * (1. + t * 2.),
+                HONEY.with_alpha(1. - t),
+            ),
+            x,
+            PLAYER_Y,
+            7.05,
+            0.,
+        );
+    }
     if boost || k.roll.is_some() {
         for i in 0..28 {
             let dir = Vec2::from_angle(i as f32 * 2.4);
@@ -464,6 +578,23 @@ pub(in crate::game) fn render(
     }
     if k.draft > 0. {
         let tint = if k.draft >= 1. { HONEY } else { aqua };
+        for side in [-1., 1.] {
+            for j in 0..4 {
+                let t = (k.time * 2.9 + j as f32 * 0.25).fract();
+                let trail = atlas.light(
+                    Light::Glow,
+                    Vec2::new(98., 13.),
+                    tint.with_alpha(k.draft * t),
+                );
+                draw(
+                    trail,
+                    x + side * (28. + 79. * t),
+                    y + 168. - t * 158.,
+                    7.06,
+                    -side * 1.1,
+                );
+            }
+        }
         for angle in [0., std::f32::consts::PI] {
             draw(
                 atlas.light(Light::Arc, Vec2::splat(241.), tint.with_alpha(k.draft)),

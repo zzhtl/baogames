@@ -8,6 +8,7 @@ impl Draw<'_> {
             "擂台赛     剩余 {} 秒",
             (brawl::LIMIT - frame).div_ceil(60)
         ));
+        self.sky(self.t * 46.);
         for &(x, y, half) in &game.platforms {
             let depth = if half > 100. { 54. } else { 27. };
             self.panel(
@@ -75,7 +76,13 @@ impl Draw<'_> {
                 self.ring(at, 41., HONEY, 1.1);
             }
             if f.stunned > 0 {
-                self.jet(at, Vec2::X * -f.face, 123., color);
+                let direction = f.speed.normalize_or(Vec2::X * -f.face);
+                self.jet(at, direction, 123., color);
+                for j in 1..=3 {
+                    let t = j as f32 * 3.;
+                    let past = at - f.speed * t - Vec2::Y * 0.24 * t * t;
+                    self.disc(past, Vec2::splat(22. - t), color.with_alpha(0.42), 1.);
+                }
             } else if fist {
                 self.slash(
                     at,
@@ -129,11 +136,27 @@ impl Draw<'_> {
             self.panel(Vec2::Y * 57., Vec2::new(240., 50.), NAVY, 10.);
             (self.text)("下一回合", Vec2::Y * 57., 23., HONEY);
         }
+        let player = game.fighters[0];
+        let off = player.pos.x.abs() > game.platforms[0].2;
+        if off && game.reset == 0 {
+            let x = player.pos.x.signum() * (game.platforms[0].2 - 22.);
+            self.ring(Vec2::new(x, game.platforms[0].1), 23., MINT, 2.);
+        }
         self.guide(
-            if (21..=30).contains(&game.fighters[1].fist) {
+            if off && player.jumps < 2 {
+                if player.pos.x < 0. {
+                    "往右跳，回到绿色标记！"
+                } else {
+                    "往左跳，回到绿色标记！"
+                }
+            } else if game.finisher && game.impact > 0 {
+                "终结拳！击飞对手"
+            } else if (21..=30).contains(&game.fighters[1].fist) {
                 "蓝圈！贴身起跳反击！"
             } else if game.guarding() {
                 "金甲护体！用空中拳或反击"
+            } else if game.combo == 2 {
+                "二连击！再中一拳就能击飞"
             } else {
                 "连中三拳重击，蓝圈起跳反击"
             },
@@ -154,6 +177,26 @@ impl Draw<'_> {
             d.air.div_ceil(60)
         ));
         let fraction = d.air as f32 / dive::AIR as f32;
+        for i in 0..6 {
+            let x = i as f32 * 182. - 395. + 25. * (self.t * 0.52 + i as f32).sin();
+            self.line(
+                Vec2::new(x, 370.),
+                Vec2::new(x - 194., -281.),
+                124.,
+                CREAM.with_alpha(0.27),
+                -5.,
+            );
+        }
+        for i in 0..18 {
+            let t = (i as f32 * 0.47 + self.t * (0.13 + (i % 4) as f32 * 0.018)).fract();
+            let x = (i as f32 * 147.).rem_euclid(960.) - 480. + 8. * (self.t + i as f32).sin();
+            self.ring(
+                Vec2::new(x, 422. * t - 211.),
+                3. + t * 6.,
+                ICE.with_alpha(0.45),
+                -3.,
+            );
+        }
         self.meter(
             Vec2::new(34., 211.),
             280.,
@@ -171,6 +214,12 @@ impl Draw<'_> {
             }
         }
         if d.chests.is_empty() {
+            let direction = dive::DOCK - d.pos;
+            let count = (direction.length() / 32.) as usize;
+            for i in 1..count {
+                let f = (i as f32 + (self.t * 1.7).fract()) / count as f32;
+                self.disc(d.pos + direction * f, Vec2::splat(7.), HONEY, 1.);
+            }
             self.disc(
                 dive::DOCK,
                 Vec2::splat(92. + bob),
@@ -249,12 +298,29 @@ impl Draw<'_> {
             sub.color = CORAL.with_alpha(0.7);
         }
         (self.sprite)(sub, d.pos, 5., bob * 0.025);
-        let hint = if d.chests.is_empty() {
+        if d.pulse > 0 {
+            self.meter(
+                d.pos + Vec2::Y * if d.pos.y < -150. { 38. } else { -38. },
+                54.,
+                1. - d.pulse as f32 / dive::PULSE as f32,
+                ICE,
+            );
+        }
+        if fraction < 0.25 {
+            self.ring(d.pos, 45. + bob, CORAL, 3.);
+        }
+        let hint = if d.chests.is_empty() && fraction < 0.25 {
+            "氧气不足，沿金色航线返航！"
+        } else if d.chests.is_empty() {
             "回到水面的帆船！"
         } else if d.hurt > 40 {
             "水母刺伤！氧气减少"
         } else if fraction < 0.25 {
-            "氧气不足，寻找蓝气泡"
+            if d.bubbles.is_empty() {
+                "松开加速，节省氧气"
+            } else {
+                "氧气不足，寻找蓝气泡"
+            }
         } else {
             if d.chests.iter().any(|c| c.locked) {
                 "靠近金锁，圈变绿时放声波"
@@ -280,6 +346,7 @@ impl Draw<'_> {
             s.lives,
             100. * (g.distance / g.finish).min(1.)
         ));
+        self.sky(g.distance);
         for i in 0..4 {
             let x = (i as f32 * 287. - g.distance * 0.24).rem_euclid(1148.) - 574.;
             let y = if i % 2 == 0 { 146. } else { -158. };
@@ -346,7 +413,7 @@ impl Draw<'_> {
         }
         let pos = Vec2::new(PILOT_X, g.y);
         let sprint = g.dash > 96;
-        let forward = Vec2::from_angle(g.vy * 0.15);
+        let forward = Vec2::from_angle(g.vy * 0.066);
         if g.flash > 0 {
             self.burst(
                 pos - Vec2::X * (24 - g.flash) as f32 * 3.,
@@ -356,7 +423,7 @@ impl Draw<'_> {
             );
         }
         self.jet(
-            pos - forward * 29.,
+            pos - forward * 20.,
             forward,
             if sprint { 222. } else { 109. },
             if sprint { ICE } else { CREAM },
@@ -375,7 +442,7 @@ impl Draw<'_> {
             pilot.color = CORAL;
         }
         (self.sprite)(pilot, pos, 5., g.vy * 0.038);
-        if g.streak >= 2 {
+        if g.streak >= 2 && g.y < 113. {
             let tag = Vec2::new(-260., 189.);
             self.panel(tag, Vec2::new(130., 32.), NAVY, 14.);
             (self.text)(&format!("连穿 × {}", g.streak), tag, 18., HONEY);
@@ -384,6 +451,8 @@ impl Draw<'_> {
             "对准终点旗的绿色降落区"
         } else if g.hurt > 0 {
             "触电，损失一点体力"
+        } else if g.flash > 0 && g.centered {
+            "正中环心！额外加 80 分"
         } else if g
             .gates
             .iter()
@@ -422,6 +491,7 @@ impl Draw<'_> {
             s.lives,
             100. * (g.distance / g.finish).min(1.)
         ));
+        self.motes(HONEY);
         let offset = CART_X - g.distance;
         for i in 0..5 {
             let x = (i as f32 * 244. - g.distance * 0.42).rem_euclid(1220.) - 610.;
@@ -432,7 +502,13 @@ impl Draw<'_> {
                 -3.,
                 0.,
             );
-            self.glow(Vec2::new(x, y), 218., HONEY.with_alpha(0.75), -2.);
+            let flicker = (self.t * 5. + i as f32 * 1.2).sin();
+            self.glow(
+                Vec2::new(x, y),
+                242. + 27. * flicker,
+                HONEY.with_alpha(0.72 + 0.17 * flicker),
+                -2.,
+            );
             (self.sprite)(
                 atlas.token(22, 64.),
                 Vec2::new(x, y),
@@ -493,6 +569,12 @@ impl Draw<'_> {
                 (self.sprite)(atlas.mine(3, 113.), Vec2::new(x, RAIL_Y + 43.), 2., 0.);
             }
             if o.gem {
+                if !o.gap {
+                    let gold = Vec2::new(x, RAIL_Y + 188.);
+                    self.ring(gold, 27., HONEY, 1.);
+                    self.glow(gold, 94., HONEY, 1.);
+                    self.token(4, gold, 40.);
+                }
                 let y = RAIL_Y
                     + if o.gap && o.wall {
                         222.
@@ -540,12 +622,23 @@ impl Draw<'_> {
             self.ring(at, 61., ICE, 6.);
         }
         if g.smash > 0 {
+            let t = 1. - g.smash as f32 / 20.;
+            for i in 0..8 {
+                let v = Vec2::new((i as f32 * 2.5).cos() * 94., 65. + i as f32 * 21.);
+                let p = at + Vec2::X * 52. + v * t - Vec2::Y * 190. * t * t;
+                (self.sprite)(atlas.mine(3, 23. * (1. - t)), p, 4., t * 8.);
+            }
             self.burst(at + Vec2::X * 43., 98., 1. - g.smash as f32 / 20., HONEY);
         }
         let mut cart = atlas.mine(usize::from(drill), 102.);
         if drill {
             self.slash(at + Vec2::X * 37., 37., (self.t * 38.).sin(), ICE);
             cart.custom_size = Some(Vec2::new(122., 102.));
+        }
+        if g.landed > 0 && g.jump == 0 {
+            let t = (1. - g.landed as f32 / 8.) * std::f32::consts::PI;
+            let squash = 0.09 * t.sin();
+            cart.custom_size = Some(Vec2::new(102. * (1. + squash), 102. * (1. - squash)));
         }
         if g.hurt > 0 {
             cart.color = CORAL.with_alpha(0.75);
@@ -566,6 +659,8 @@ impl Draw<'_> {
         let next = g.obstacles.iter().find(|o| !o.cleared);
         let hint = if g.hurt > 0 {
             "撞击！留意下一处障碍"
+        } else if g.pickup > 0 {
+            "高空金晶！双倍宝石分"
         } else if g.smash > 0 {
             if g.shield {
                 "破岩成功！护罩已展开"
@@ -591,7 +686,7 @@ impl Draw<'_> {
             } else if t <= 29. {
                 "开钻头，撞碎矿墙！"
             } else {
-                "前方矿墙，准备开钻"
+                "平钻取宝石，跳起再钻取金晶"
             }
         } else {
             "冲过终点旗！"

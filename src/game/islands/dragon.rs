@@ -24,6 +24,9 @@ pub(super) struct Dragon {
     pub dropped: Vec<Vec2>,
     pub bats: Vec<(f32, Vec2)>,
     pub ally: bool,
+    pub pet: Vec2,
+    pub first_rescue: Option<bool>,
+    pub rescue: u8,
     pub breath: u8,
     pub center: Vec2,
     pub hurt: u8,
@@ -55,6 +58,9 @@ impl Dragon {
                 .map(|i| (i as f32 * 2.4, Vec2::ZERO))
                 .collect(),
             ally: false,
+            pet: NEST,
+            first_rescue: None,
+            rescue: 0,
             breath: 0,
             center: Vec2::ZERO,
             hurt: 0,
@@ -69,6 +75,14 @@ impl Dragon {
         let speed = 3.7 - 0.33 * self.carried as f32;
         self.pos = (self.pos + dir * speed).clamp(Vec2::new(-302., -167.), Vec2::new(302., 166.));
         self.hurt = self.hurt.saturating_sub(1);
+        self.rescue = self.rescue.saturating_sub(1);
+        if self.ally {
+            let follow = self.pos + Vec2::new(if self.left { 55. } else { -55. }, 31.);
+            self.pet = self.pet.lerp(
+                follow.clamp(Vec2::new(-313., -160.), Vec2::new(313., 169.)),
+                0.15,
+            );
+        }
         self.breath = self.breath.saturating_sub(1);
         if let Some(i) = self.fruit.iter().position(|p| self.pos.distance(*p) < 37.) {
             self.fruit.swap_remove(i);
@@ -99,6 +113,10 @@ impl Dragon {
             self.cages.retain(|p| self.pos.distance(*p) > 105.);
             let rescued = (before - self.cages.len()) as u8;
             self.carried += rescued;
+            self.first_rescue.get_or_insert(rescued > 0);
+            if rescued > 0 {
+                self.rescue = 33;
+            }
             if rescued > 0 && s.level >= 2 {
                 // 新一批蝙蝠从对侧洞口追来，给龙息留出恢复时间。
                 let x = if self.pos.x < 0. { 271. } else { -271. };
@@ -139,7 +157,12 @@ impl Dragon {
         }
         if s.lives == 0 {
             s.finished = true;
-            s.status = "躲开蝙蝠，带上伙伴再来救援".into();
+            s.status = if self.ally {
+                "蝙蝠靠近时喷火，分批送蛋回血"
+            } else {
+                "绕开蝙蝠，先收草莓喂龙"
+            }
+            .into();
         } else if self.carried > 0 && self.pos.distance(EXIT) < 57. {
             self.carried = 0;
             self.breath = 0;
@@ -215,6 +238,7 @@ mod tests {
                     frame,
                 );
                 if s.finished {
+                    assert!(frame <= 900, "第 {level} 关用时 {frame} 帧");
                     break;
                 }
             }

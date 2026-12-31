@@ -49,6 +49,10 @@ pub(super) struct Mine {
     pub gems: u32,
     pub chain: u8,
     pub shield: bool,
+    pub shields: u8,
+    pub gold: u8,
+    pub pickup: u8,
+    pub landed: u8,
     pub smash: u8,
 }
 
@@ -80,6 +84,10 @@ impl Mine {
             gems: 0,
             chain: 0,
             shield: false,
+            shields: 0,
+            gold: 0,
+            pickup: 0,
+            landed: 0,
             smash: 0,
         }
     }
@@ -95,6 +103,13 @@ impl Mine {
 
     pub fn step(&mut self, c: Controls, s: &mut GameSession) -> Option<SfxKind> {
         let mut sound = None;
+        let mut advice = "";
+        self.pickup = self.pickup.saturating_sub(1);
+        self.landed = if self.jump == 1 {
+            8
+        } else {
+            self.landed.saturating_sub(1)
+        };
         self.jump = self.jump.saturating_sub(1);
         self.drill = self.drill.saturating_sub(1);
         self.hurt = self.hurt.saturating_sub(1);
@@ -122,16 +137,23 @@ impl Mine {
                 self.smash = 20;
                 sound = Some(SfxKind::Explosion);
             }
+            // 平地钻墙可以走高线，跳起再钻，空中金晶替代地面宝石。
+            let high = !o.gap && height > 105. && drilling;
             if o.gem
                 && !o.wall
                 && dx.abs() < 22.
-                && (height - if o.gap { 127. } else { 0. }).abs() < 37.
+                && (high || (height - if o.gap { 127. } else { 0. }).abs() < 37.)
             {
                 self.gems += 1;
+                if high {
+                    self.gold += 1;
+                    self.pickup = 28;
+                }
                 o.gem = false;
                 self.chain += 1;
                 if self.chain == 3 {
                     self.shield = true;
+                    self.shields += 1;
                     self.chain = 0;
                     sound = Some(SfxKind::Powerup);
                 } else {
@@ -165,17 +187,25 @@ impl Mine {
                     self.shield = false;
                     sound = Some(SfxKind::Match);
                 } else {
+                    advice = match (o.gap, o.wall) {
+                        (true, true) => "悬石挡路，先跳再开钻",
+                        (true, false) => "落入断轨，靠近边缘再跳",
+                        _ => "撞到矿墙，提前开钻",
+                    };
                     s.lives -= 1;
                     sound = Some(SfxKind::Hit);
                 }
             }
         }
-        s.score = self.distance as u32 / 5 + self.gems * 120;
+        s.score = self.distance as u32 / 5
+            + self.gems * 120
+            + u32::from(self.gold) * 120
+            + u32::from(self.shields) * 90;
         if s.lives == 0 || self.distance >= self.finish {
             s.finished = true;
             s.won = s.lives > 0;
             let result = if !s.won {
-                "矿车受损"
+                advice
             } else if s.level == 20 {
                 "重见天日"
             } else {
@@ -191,6 +221,27 @@ impl Mine {
 mod tests {
     use super::*;
     use crate::game::{islands::session, model::GameKind};
+
+    #[test]
+    fn the_high_route_awards_one_double_value_gem_only() {
+        for high in [false, true] {
+            let mut game = Mine::new(2);
+            let mut s = session(GameKind::Mine, 2);
+            game.obstacles.retain(|o| !o.gap);
+            game.distance = game.obstacles[0].x - 19. * game.speed;
+            for tick in 0..35 {
+                game.step(
+                    Controls {
+                        primary: high && tick == 0,
+                        secondary: tick == 2,
+                        ..Default::default()
+                    },
+                    &mut s,
+                );
+            }
+            assert_eq!((game.gems, game.gold, s.lives), (1, u8::from(high), 3));
+        }
+    }
 
     #[test]
     fn a_jump_alone_cannot_break_the_rock_over_a_gap() {

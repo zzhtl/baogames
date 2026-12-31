@@ -52,6 +52,9 @@ pub(super) struct Glide {
     pub hurt: u8,
     pub lift: u8,
     pub streak: u8,
+    pub best_streak: u8,
+    pub perfect: u8,
+    pub centered: bool,
     pub flash: u8,
 }
 
@@ -83,6 +86,9 @@ impl Glide {
             hurt: 0,
             lift: 0,
             streak: 0,
+            best_streak: 0,
+            perfect: 0,
+            centered: false,
             flash: 0,
         }
     }
@@ -125,15 +131,20 @@ impl Glide {
             if offset <= 47. && (!gate.charged || sprint) {
                 self.passed += 1;
                 self.streak += 1;
+                self.best_streak = self.best_streak.max(self.streak);
+                self.centered = offset < 16.;
+                if self.centered {
+                    self.perfect += 1;
+                    s.score += 80;
+                }
                 self.flash = 24;
                 s.score += 135 + 15 * u32::from(self.streak);
                 if gate.charged {
                     self.dash = 0;
                     s.score += 180;
                     sound = Some(SfxKind::Powerup);
-                } else if offset < 16. {
+                } else if self.centered {
                     self.dash = self.dash.saturating_sub(36);
-                    s.score += 80;
                     sound = Some(SfxKind::Match);
                 } else {
                     sound = Some(SfxKind::Coin);
@@ -158,11 +169,11 @@ impl Glide {
         if self.distance >= self.finish || s.lives == 0 {
             s.finished = true;
             let result = if s.lives == 0 {
-                "遭遇雷暴"
+                "避开雷云，电环前冲刺"
             } else if self.passed < self.target {
-                "金环不足"
+                "漏环太多，提前调高度"
             } else if (self.y - LANDING).abs() > 56. {
-                "错过降落区"
+                "末环后对准绿区"
             } else {
                 s.won = true;
                 s.score += s.lives as u32 * 120;
@@ -209,6 +220,9 @@ mod tests {
                     }
                 }
                 assert!(s.finished && s.won == active, "第 {level} 关 {}", s.status);
+                if active {
+                    assert!(g.best_streak >= 3 && g.perfect >= 3, "第 {level} 关");
+                }
             }
         }
     }

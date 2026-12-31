@@ -210,6 +210,20 @@ impl StoryArt {
             ..Self::picture(&self.arcade, Vec2::splat(size))
         }
     }
+    pub fn star_tint(mask: u8, index: usize) -> Color {
+        if mask & (1 << index) != 0 {
+            Color::WHITE
+        } else {
+            Color::srgba(0.54, 0.62, 0.73, 0.55)
+        }
+    }
+
+    pub fn challenge_star(&self, mask: u8, index: usize, size: f32) -> Sprite {
+        let mut star = self.collection.token(4, size);
+        star.color = Self::star_tint(mask, index);
+        star
+    }
+
     pub fn cover(&self, kind: GameKind, size: f32) -> Option<Sprite> {
         if let Some((sheet, index)) = collection::adventure_cover(kind) {
             return Some(match sheet {

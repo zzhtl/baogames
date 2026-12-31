@@ -3,6 +3,8 @@ use super::track::{Item, Object, Track};
 use super::{Controls, approach, tick_effect};
 use crate::common::audio::SfxKind;
 
+pub(super) const ROLL_DISTANCE: f32 = 28.;
+
 pub(super) struct Rally {
     level: u8,
     pub track: Track,
@@ -22,6 +24,9 @@ pub(super) struct Rally {
     pub draft: f32,
     pub roll: Option<f32>,
     pub tricks: u32,
+    pub failed_roll: bool,
+    pub landed: f32,
+    pub overtake: f32,
     pub rivals: [f32; 3],
 }
 
@@ -46,6 +51,9 @@ impl Rally {
             draft: 0.,
             roll: None,
             tricks: 0,
+            failed_roll: false,
+            landed: 0.,
+            overtake: 0.,
             rivals: [10., 21., 33.],
         }
     }
@@ -113,6 +121,9 @@ impl Rally {
     pub fn step(&mut self, dt: f32, input: Controls) -> Option<SfxKind> {
         let mut sound = None;
         self.impact = (self.impact - dt).max(0.);
+        self.landed = (self.landed - dt).max(0.);
+        self.overtake = (self.overtake - dt).max(0.);
+        let rank = self.rank();
         self.boost = (self.boost - dt).max(0.);
         self.hop = (self.hop - dt).max(0.);
         tick_effect(&mut self.effect, dt);
@@ -192,13 +203,16 @@ impl Rally {
         let advanced = self.distance - before;
         let elapsed = advanced / self.speed;
         if let Some(progress) = &mut self.roll {
-            *progress = (*progress + self.wings.min(advanced) / 28.).min(1.);
+            *progress = (*progress + self.wings.min(advanced) / ROLL_DISTANCE).min(1.);
             if self.wings <= advanced {
                 if *progress >= 1. {
                     self.tricks += 1;
+                    self.landed = 0.75;
+                    self.failed_roll = false;
                     self.boost = self.boost.max(2.25);
                     sound = Some(SfxKind::Powerup);
                 } else {
+                    self.failed_roll = true;
                     self.impact = 0.65;
                     self.boost = 0.;
                     self.speed *= 0.55;
@@ -214,6 +228,9 @@ impl Rally {
             let cruise = 28.5 + 1.35 * i as f32 + 0.29 * self.level as f32;
             let pace = cruise + 1.4 * (self.time * 1.3 + i as f32).sin();
             *at += elapsed * pace.min(6. + 18. * self.time) * pulse;
+        }
+        if self.rank() < rank {
+            self.overtake = 0.8;
         }
         for mark in &self.track.marks {
             if !(before < mark.at && mark.at <= self.distance)
@@ -370,7 +387,7 @@ mod tests {
 
     #[test]
     fn a_landing_trick_must_be_finished_before_touchdown() {
-        for (wings, success) in [(43., true), (6., false)] {
+        for (wings, success) in [(43., true), (28., true), (27.9, false), (6., false)] {
             let mut race = Rally::new(1);
             race.distance = 136. - wings;
             race.speed = 42.;

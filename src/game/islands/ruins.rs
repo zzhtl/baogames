@@ -110,6 +110,8 @@ pub(super) struct Ruins {
     pub hurt: u8,
     pub stride: f32,
     pub echo: u8,
+    pub chain_time: u16,
+    pub chained: bool,
     pub curse: Option<(Vec2, u8)>,
 }
 
@@ -129,6 +131,8 @@ impl Ruins {
             hurt: 0,
             stride: 0.,
             echo: 0,
+            chain_time: 0,
+            chained: false,
             curse: None,
         };
         for (y, row) in MAPS[level as usize - 1].iter().enumerate() {
@@ -176,6 +180,7 @@ impl Ruins {
     ) -> Option<SfxKind> {
         let mut sound = None;
         self.echo = self.echo.saturating_sub(1);
+        self.chain_time = self.chain_time.saturating_sub(1);
         self.curse = self
             .curse
             .and_then(|(p, t)| t.checked_sub(1).map(|t| (p, t)));
@@ -205,6 +210,11 @@ impl Ruins {
             {
                 self.rung += 1;
                 self.echo = 32;
+                if self.chain_time > 0 {
+                    self.chained = true;
+                    session.score += 120;
+                }
+                self.chain_time = if self.rung < self.bells.len() { 301 } else { 0 };
                 self.dash = 0;
                 if session.level >= 2 && (self.rung == 1 || session.level >= 6 && self.rung == 3) {
                     self.ghosts.push(Ghost {
@@ -254,9 +264,11 @@ impl Ruins {
             .iter()
             .enumerate()
             .any(|(i, p)| Self::fire_phase(frame, i) >= 108 && self.pos.distance(*p) < 29.);
-        hit |= self
+        let fire = hit;
+        let cursed = self
             .curse
             .is_some_and(|(p, t)| t <= 12 && p.distance(self.pos) < 55.);
+        hit |= cursed;
         for ghost in &mut self.ghosts {
             if ghost.stun > 0 {
                 ghost.stun -= 1;
@@ -277,7 +289,14 @@ impl Ruins {
         }
         if session.lives == 0 {
             session.finished = true;
-            session.status = format!("敲响了 {} 口铃，试试冲刺躲开危险", self.rung);
+            session.status = if fire {
+                "地火喷发，等火熄灭再通过"
+            } else if cursed {
+                "红圈锁定，冲刺离开圆心"
+            } else {
+                "雾灵近身，挥剑或冲刺破盾"
+            }
+            .into();
         } else if self.open() && self.pos.distance(self.gate) < 33. {
             session.finished = true;
             session.won = true;
@@ -394,7 +413,7 @@ mod tests {
                 );
             }
             assert!(
-                s.won && s.score > 0,
+                s.won && s.score > 0 && game.chained,
                 "第 {level} 关停在 {}，已敲 {} 口",
                 game.pos,
                 game.rung

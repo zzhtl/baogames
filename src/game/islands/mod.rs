@@ -13,7 +13,7 @@ mod ruins;
 mod spirits;
 mod view;
 
-use super::model::{GameKind, GameSession, SaveData};
+use super::model::{GameKind, GameSession, Goals, SaveData, TapBuffer};
 use super::pointer::GamePointer;
 use crate::common::audio::{PlaySfx, SfxKind};
 use crate::common::input::ActionState;
@@ -89,6 +89,7 @@ pub(super) struct Stage {
     game: Game,
     ready: bool,
     controls: Controls,
+    taps: [TapBuffer; 2],
     frame: u32,
 }
 
@@ -113,13 +114,74 @@ impl Stage {
             game,
             ready: true,
             controls: default(),
+            taps: default(),
             frame: 0,
         }
     }
 
+    pub(super) fn goals(&self, s: &GameSession) -> Goals {
+        let clean = ("无伤通关", s.won && s.lives == 3);
+        let (skill, mastery) = match &self.game {
+            Game::Escort(g) => (("连灭三蜂", g.best_chain >= 3), ("反弹蜂刺", g.reflected)),
+            Game::Knight(g) => (("精准格挡", g.precise), clean),
+            Game::Mine(g) => (
+                ("连收三颗", g.shields > 0),
+                ("宝石全收", g.gems as usize == g.obstacles.len()),
+            ),
+            Game::Ruins(g) => (("5秒连铃", g.chained), clean),
+            Game::Spirits(g) => (("反弹重击", g.countered), ("三色合击", g.combined)),
+            Game::Paint(g) => (("抢下光圈", g.captured), ("发动泼墨", g.splashed)),
+            Game::Dive(g) => (
+                ("收气泡", g.bubbles.len() < 2),
+                if s.level >= 4 {
+                    ("采到珍珠", g.pearl.is_none())
+                } else {
+                    ("余氧过半", s.won && g.air >= dive::AIR / 2)
+                },
+            ),
+            Game::Glide(g) => (
+                ("连续三环", g.best_streak >= 3),
+                ("三次正中", g.perfect >= 3),
+            ),
+            Game::Brawl(g) => (
+                ("终结拳", g.finished_combo),
+                ("不掉出场", s.won && s.lives == 3),
+            ),
+            Game::Ninja(g) => (
+                ("未被发现", s.won && s.lives == 3),
+                ("不用隐身", s.won && !g.used_smoke),
+            ),
+            Game::Mage(g) => (("引爆雷阵", g.detonated), clean),
+            Game::Dragon(g) => (
+                ("首击破笼", g.first_rescue == Some(true)),
+                ("15秒救援", s.won && self.frame <= 15 * 60),
+            ),
+        };
+        Goals::new(s.won, skill, mastery)
+    }
+
     fn tick(&mut self, session: &mut GameSession) -> Option<SfxKind> {
         self.frame += 1;
-        let input = self.controls;
+        let mut input = self.controls;
+        // 物理步先减冷却再判定。只缓存瞬时动作，回合选择和持续移动直接传递。
+        let ready = match &self.game {
+            Game::Escort(g) => (g.reload <= 1, g.shield <= 1),
+            Game::Knight(g) => (g.sword <= 1 && g.block <= 24 && g.hurt <= 1, g.block <= 1),
+            Game::Mine(g) => (g.jump <= 1 && g.drill <= 23, g.drill <= 1),
+            Game::Ruins(g) => (g.swing <= 1, g.dash <= 1),
+            Game::Dive(g) => (true, g.pulse <= 1),
+            Game::Glide(g) => (true, g.dash <= 1),
+            Game::Dragon(g) => (true, g.breath <= 1),
+            Game::Paint(g) => (g.robots[0].spray <= 1, g.robots[0].charge == paint::FULL),
+            Game::Mage(g) => (g.reload <= 1, g.freeze <= 1),
+            Game::Brawl(g) => {
+                let free = g.reset == 0 && g.impact <= 19 && g.fighters[0].stunned == 0;
+                (free && g.fighters[0].fist <= 1, free)
+            }
+            Game::Ninja(_) | Game::Spirits(_) => (true, true),
+        };
+        input.primary = self.taps[0].take(input.primary, ready.0);
+        input.secondary = self.taps[1].take(input.secondary, ready.1);
         // 同一渲染帧内的后续固定步只沿用持续按压。
         self.controls = Controls {
             movement: input.movement,
@@ -157,6 +219,7 @@ pub(super) fn sample(
     }
     if just(Start) || just(Back) {
         stage.controls = default();
+        stage.taps = default();
         return;
     }
     if just(Reset) {
@@ -205,19 +268,10 @@ pub(super) fn step(
     }
     let sound = stage.tick(&mut session);
     if session.finished {
-        record(&session, &mut save);
+        save.record_challenge(&session, stage.goals(&session));
         save.store();
     } else if let Some(sound) = sound {
         sfx.write(PlaySfx(sound));
-    }
-}
-
-fn record(session: &GameSession, save: &mut SaveData) {
-    let i = session.kind.index();
-    save.high_scores[i] = save.high_scores[i].max(session.score);
-    if session.won {
-        let next = (session.level + 1).min(session.kind.max_level());
-        save.unlocked_levels[i] = save.unlocked_levels[i].max(next);
     }
 }
 
@@ -236,22 +290,87 @@ fn session(kind: GameKind, level: u8) -> GameSession {
 }
 
 #[test]
+fn all_challenges_start_empty_and_fit_the_level_records() {
+    let mut levels = 0;
+    for kind in GameKind::ALL.iter().copied().filter(|k| k.is_adventure()) {
+        for level in 1..=kind.max_level() {
+            let goals = Stage::new(kind, level).goals(&session(kind, level));
+            assert_eq!(goals.mask, 0);
+            assert!(
+                goals
+                    .names
+                    .iter()
+                    .all(|name| !name.is_empty() && name.chars().count() <= 5)
+            );
+            levels += 1;
+        }
+    }
+    assert_eq!(levels + GameKind::Rally.max_level(), 150);
+}
+
+#[test]
+fn one_buffered_jump_cannot_trigger_twice() {
+    let mut buffer = TapBuffer::default();
+    assert!(!buffer.take(true, false));
+    assert!(buffer.take(false, true));
+    assert!(!buffer.take(false, true));
+}
+
+#[test]
+fn a_tap_before_cooldown_ends_fires_once_but_stale_taps_expire() {
+    for (remaining, should_fire) in [(1, true), (5, true), (7, false)] {
+        let mut stage = Stage::new(GameKind::Escort, 1);
+        let mut s = session(GameKind::Escort, 1);
+        if let Game::Escort(g) = &mut stage.game {
+            g.shield = remaining;
+        }
+        stage.controls.secondary = true;
+        for _ in 0..7 {
+            stage.tick(&mut s);
+        }
+        let Game::Escort(g) = &stage.game else {
+            unreachable!()
+        };
+        assert_eq!(g.shield > 255, should_fire);
+    }
+}
+
+#[test]
+fn a_single_direction_tap_only_advances_one_ninja_turn() {
+    let mut stage = Stage::new(GameKind::Ninja, 1);
+    let mut s = session(GameKind::Ninja, 1);
+    stage.controls.direction_pressed = IVec2::X;
+    for _ in 0..8 {
+        stage.tick(&mut s);
+    }
+    let Game::Ninja(g) = &stage.game else {
+        unreachable!()
+    };
+    assert_eq!(g.turn, 1);
+}
+
+#[test]
 fn only_winning_advances_the_played_game_and_replay_keeps_records() {
     for kind in GameKind::ALL.iter().copied().filter(|k| k.is_adventure()) {
         let mut save = SaveData::default();
         let mut game = session(kind, 1);
         let i = kind.index();
         game.score = 300;
-        record(&game, &mut save);
+        save.record_challenge(&game, Goals::new(game.won, ("技巧", true), ("进阶", false)));
         assert_eq!(save.unlocked_levels[i], 1);
+        assert_eq!(save.stars[i][0], 0);
         game.won = true;
         game.score = 200;
-        record(&game, &mut save);
+        save.record_challenge(&game, Goals::new(game.won, ("技巧", true), ("进阶", false)));
         assert_eq!(save.high_scores[i], 300);
         assert_eq!(save.unlocked_levels[i], 2);
+        assert_eq!(save.stars[i][0], 3);
+        save.record_challenge(&game, Goals::new(true, ("技巧", false), ("进阶", true)));
+        assert_eq!(save.stars[i][0], 7);
+        assert_eq!(save.stars[i][1], 0);
         assert_eq!(save.high_scores.iter().sum::<u32>(), 300);
         game.level = kind.max_level();
-        record(&game, &mut save);
+        save.record_challenge(&game, Goals::new(game.won, ("技巧", true), ("进阶", false)));
         assert_eq!(save.unlocked_levels[i], game.level);
     }
 }

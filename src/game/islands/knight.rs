@@ -24,6 +24,11 @@ pub(super) struct Knight {
     pub windup: u8,
     pub slam: bool,
     pub parry: u8,
+    pub perfect: bool,
+    pub precise: bool,
+    pub advice: &'static str,
+    riposte: bool,
+    missed: bool,
     attacks: u8,
     pub stun: u8,
     pub hurt: u8,
@@ -42,6 +47,11 @@ impl Knight {
             windup: 0,
             slam: false,
             parry: 0,
+            perfect: false,
+            precise: false,
+            advice: "",
+            riposte: false,
+            missed: false,
             attacks: 0,
             stun: 0,
             hurt: 0,
@@ -55,6 +65,10 @@ impl Knight {
         self.parry = self.parry.saturating_sub(1);
         self.sword = self.sword.saturating_sub(1);
         self.block = self.block.saturating_sub(1);
+        if self.stun == 1 && self.riposte {
+            self.missed = true;
+            self.riposte = false;
+        }
         self.stun = self.stun.saturating_sub(1);
         self.hurt = self.hurt.saturating_sub(1);
         let dx = c
@@ -88,11 +102,23 @@ impl Knight {
                         let perfect = self.block >= 38;
                         self.stun = if perfect { 54 } else { 39 };
                         self.parry = 24;
+                        self.perfect = perfect;
+                        self.precise |= perfect;
+                        self.riposte = true;
                         self.hp = self.hp.saturating_sub(if perfect { 3 } else { 2 });
                         s.score += if perfect { 240 } else { 120 };
                         sound = Some(SfxKind::Powerup);
                     } else {
                         self.x = (self.x - 77.).max(-292.);
+                        self.advice = if self.slam {
+                            "重砸会破盾，向左退出红区"
+                        } else if self.block > 0 {
+                            "举盾太早，蓝光快满再挡"
+                        } else if self.missed {
+                            "错过反击，格挡后靠近挥剑"
+                        } else {
+                            "蓝光快满时举盾"
+                        };
                         self.hurt = 25;
                         self.enemy = (self.enemy + 69.).min(235.);
                         s.lives -= 1;
@@ -117,11 +143,15 @@ impl Knight {
             self.sword = 20;
             if gap <= 127. && (self.stun > 0 || s.level <= 2) {
                 self.hp = self.hp.saturating_sub(1);
+                self.riposte = false;
+                self.missed = false;
                 s.score += 60;
                 sound = Some(SfxKind::Stomp);
             }
         }
         if self.hp == 0 {
+            self.riposte = false;
+            self.missed = false;
             self.left -= 1;
             self.windup = 0;
             if self.left > 0 {
@@ -135,7 +165,7 @@ impl Knight {
         }
         if s.lives == 0 {
             s.finished = true;
-            s.status = "蓝光举盾，红光后退，趁眩晕再挥剑".into();
+            s.status = self.advice.into();
         }
         sound
     }
@@ -145,6 +175,22 @@ impl Knight {
 mod tests {
     use super::*;
     use crate::game::{islands::session, model::GameKind};
+
+    #[test]
+    fn defeat_explains_the_attack_that_landed() {
+        for (slam, block, cause) in [(true, 41, "重砸"), (false, 14, "太早"), (false, 0, "举盾")]
+        {
+            let mut k = Knight::new(7);
+            let mut s = session(GameKind::Knight, 7);
+            s.lives = 1;
+            k.x = 61.;
+            k.windup = 1;
+            k.slam = slam;
+            k.block = block;
+            k.step(Default::default(), &mut s, 1);
+            assert!(s.finished && s.status.contains(cause), "{}", s.status);
+        }
+    }
 
     #[test]
     fn armor_needs_a_parry_and_a_red_slam_needs_distance() {

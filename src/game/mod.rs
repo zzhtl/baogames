@@ -210,6 +210,7 @@ pub fn run() {
             pause_and_result_input,
             sfx_on_session_edge,
             overlay::overlay_sync,
+            overlay::animate_awards,
         )
             .chain()
             .run_if(in_state(AppState::Playing)),
@@ -785,12 +786,15 @@ fn setup_game(
 }
 
 fn pause_and_result_input(
-    keys: Res<ButtonInput<KeyCode>>,
-    pointer: Res<pointer::GamePointer>,
-    actions: Res<ActionState>,
+    (keys, pointer, actions): (
+        Res<ButtonInput<KeyCode>>,
+        Res<pointer::GamePointer>,
+        Res<ActionState>,
+    ),
     mut session: ResMut<GameSession>,
     mut next_state: ResMut<NextState<AppState>>,
     overlay: Query<(), With<OverlayEntity>>,
+    mut save: ResMut<SaveData>,
     music_q: Query<&AudioSink, With<MusicEntity>>,
 ) {
     let player = PlayerSlot::One;
@@ -802,7 +806,11 @@ fn pause_and_result_input(
     if session.finished {
         // 固定步可能刚用这次确认答完最后一题。等结算画面出现后再响应下一次按键。
         let visible = !overlay.is_empty() || session.kind.category() == GameCategory::Board;
-        if visible && (pressed(InputAction::Start) || pressed(InputAction::Primary)) {
+        if visible && session.kind.has_challenges() && pressed(InputAction::Reset) {
+            save.selected_levels[session.kind.index()] = session.level;
+            save.store();
+            next_state.set(AppState::Playing);
+        } else if visible && (pressed(InputAction::Start) || pressed(InputAction::Primary)) {
             next_state.set(AppState::Playing);
         }
         return;
@@ -944,6 +952,7 @@ mod progression_tests {
         app.add_plugins(ActionInputPlugin)
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<pointer::GamePointer>()
+            .init_resource::<SaveData>()
             .init_resource::<NextState<AppState>>()
             .insert_resource(GameSession {
                 kind: GameKind::Schulte,
