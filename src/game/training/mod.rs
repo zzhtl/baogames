@@ -1,5 +1,6 @@
 //! 共享交互外壳、独立规则的专注力与思维练习。
 mod activities;
+mod blocks;
 mod logic;
 #[cfg(test)]
 mod tests;
@@ -12,7 +13,7 @@ use crate::game::model::{AgeTier, AppState, GameKind, GameSession, SaveData};
 use crate::game::pointer::GamePointer;
 use bevy::prelude::*;
 use logic::{Action, Challenge, Outcome};
-pub(super) use view::{animate_shells, render};
+pub(super) use view::{animate_blocks, animate_shells, render};
 
 #[derive(Resource)]
 pub(super) struct TrainingStage {
@@ -52,7 +53,13 @@ pub(super) fn setup_stage(commands: &mut Commands, kind: GameKind, level: u8, ag
 fn finish(stage: &TrainingStage, session: &mut GameSession, save: &mut SaveData, won: bool) {
     session.finished = true;
     session.won = won;
-    session.status = if won {
+    session.status = if let Challenge::Blocks(g) = &stage.challenge {
+        format!(
+            "用 {} 块积木搭建成功！  ·  {} 分",
+            g.built.iter().sum::<u8>(),
+            session.score
+        )
+    } else if won {
         format!("得分 {} · 尝试纠正 {} 次", session.score, stage.mistakes)
     } else {
         "休息一下，再试一次吧".to_string()
@@ -183,7 +190,26 @@ pub(super) fn input(
     ]
     .into_iter()
     .find(|(action, _)| actions.just_pressed(PlayerSlot::One, *action));
-    let action = if let Some(view::UiAction::Game(action)) = clicked {
+    let block = if let Challenge::Blocks(g) = &stage.challenge {
+        let pos = if pointer.right {
+            pointer.pos
+        } else {
+            pointer.click
+        };
+        pos.and_then(|pos| view::cell_at(g, pos))
+    } else {
+        None
+    };
+    let action = if let Some(index) = block {
+        // 已满的格子放不下、空格拿不走，选中位置仍要同步刷新。
+        stage.dirty |= stage.cursor != index;
+        if pointer.right {
+            stage.cursor = index;
+            Some(Action::Secondary)
+        } else {
+            Some(Action::Pick(index))
+        }
+    } else if let Some(view::UiAction::Game(action)) = clicked {
         Some(action)
     } else if primary {
         Some(Action::Primary)
@@ -280,6 +306,11 @@ fn instructions(kind: GameKind) -> (&'static str, &'static str, &'static str) {
             "轮廓辨认",
             "找出影子里藏着的所有图案",
             "在右边点选图案，再点一次可取消。找齐后提交，留意叠在一起的边缘。",
+        ),
+        GameKind::Blocks => (
+            "空间想象",
+            "照着左边的样子搭积木",
+            "点底板或右边格子放一块，右键拿走一块。转动底板能看到背面。方向键选格，移到最下排再按下可选转台。",
         ),
         _ => unreachable!("training instructions only"),
     }

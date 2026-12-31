@@ -91,8 +91,23 @@ pub(super) fn overlay_sync(
     camera_q: Query<Entity, With<InGameCamera>>,
     existing: Query<Entity, With<OverlayEntity>>,
     mut shown: Local<Option<OverlayKind>>,
+    time: Res<Time>,
+    mut reveal: Local<f32>,
 ) {
     let target = session.as_deref().and_then(overlay_kind);
+    // 立即保存并锁定输入，让最后一块落稳后再盖上结算面板。
+    if target == Some(OverlayKind::Won)
+        && session
+            .as_ref()
+            .is_some_and(|s| s.kind == super::model::GameKind::Blocks)
+    {
+        *reveal += time.delta_secs();
+        if *reveal < 0.9 {
+            return;
+        }
+    } else {
+        *reveal = 0.;
+    }
     // Local 会跨对局残留（OnExit 只清实体不清 Local）：
     // 目标状态与记录一致且实体确实在位才能跳过，否则重建自愈。
     if target == *shown && (target.is_none() || !existing.is_empty()) {

@@ -1,4 +1,5 @@
 //! 绘本游戏共用的插画、图集和纸牌。素材随二进制内嵌，坐标仍使用各游戏自己的网格。
+mod blocks;
 pub mod collection;
 use super::hud::hud_text_anchored;
 use super::model::{GameEntity, GameKind};
@@ -90,6 +91,7 @@ pub(super) fn cover_index(kind: GameKind) -> Option<usize> {
 #[derive(Resource, Clone)]
 pub(super) struct StoryArt {
     pub collection: CollectionArt,
+    pub blocks: blocks::BlockArt,
     pub meadow: Handle<Image>,
     pub hedge: Handle<Image>,
     pub guide: Handle<Image>,
@@ -164,6 +166,7 @@ impl FromWorld for StoryArt {
         });
         Self {
             collection: CollectionArt::new(world),
+            blocks: blocks::BlockArt::new(world),
             meadow: embedded(world, MEADOW),
             hedge: embedded(world, include_bytes!("../../assets/storybook/hedge.jpg")),
             guide: embedded(world, GUIDE),
@@ -227,6 +230,7 @@ impl StoryArt {
     pub fn cover(&self, kind: GameKind, size: f32) -> Option<Sprite> {
         if let Some((sheet, index)) = collection::adventure_cover(kind) {
             return Some(match sheet {
+                collection::Sheet::Blocks => Self::picture(&self.blocks.cover, Vec2::splat(size)),
                 collection::Sheet::Rally => self.collection.racer(index, size),
                 collection::Sheet::Heroes => self.collection.hero(index, size),
                 collection::Sheet::Roles => self.collection.role(index, size),

@@ -1,5 +1,6 @@
 //! 思维练习的纯规则。生成器接收 RNG，便于固定种子验证可解性。
 use super::activities::{FishFocus, FruitSort, Pipes, Shadows, Shells, StarTrail};
+use super::blocks::Blocks;
 use rand::{Rng, seq::SliceRandom};
 
 use crate::game::model::{AgeTier, GameKind};
@@ -390,6 +391,7 @@ pub(super) enum Challenge {
     FishFocus(FishFocus),
     FruitSort(FruitSort),
     Shadows(Shadows),
+    Blocks(Blocks),
 }
 
 fn random_cells(rng: &mut impl Rng, n: usize, count: usize) -> Vec<bool> {
@@ -638,6 +640,7 @@ impl Challenge {
             GameKind::FishFocus => Self::FishFocus(FishFocus::new(junior, level, rng)),
             GameKind::FruitSort => Self::FruitSort(FruitSort::new(junior, level, rng)),
             GameKind::Shadows => Self::Shadows(Shadows::new(junior, level, rng)),
+            GameKind::Blocks => Self::Blocks(Blocks::new(junior, level, rng)),
             _ => unreachable!("only training games construct a challenge"),
         }
     }
@@ -665,6 +668,7 @@ impl Challenge {
             Self::FishFocus(g) => (g.choices.len(), 1),
             Self::FruitSort(g) => (g.baskets.len(), 1),
             Self::Shadows(g) => (g.tokens.len() / 2, 2),
+            Self::Blocks(g) => (g.n, g.n),
             _ => (1, 1),
         }
     }
@@ -723,6 +727,9 @@ impl Challenge {
     }
 
     pub fn act(&mut self, action: Action, cursor: &mut usize) -> Outcome {
+        if let Self::Blocks(g) = self {
+            return g.act(action, cursor);
+        }
         if let Self::Shells(g) = self
             && g.watching()
             && action != Action::Secondary

@@ -36,6 +36,7 @@ enum Step {
     Release(InputAction),
     Click(Vec2),
     ClickWorld(Vec2),
+    RightClick,
     ReleaseMouse,
     Key(KeyCode, bool),
     CheckSelection(GameKind),
@@ -1260,6 +1261,103 @@ fn script_for(scene: &str) -> Option<Script> {
         "game_shadows_senior" => {
             training_scene(GameKind::Shadows, AgeTier::Senior, "game_shadows_senior")
         }
+        "menu_puzzle_page4" => {
+            let mut s = Script::default()
+                .goto_menu()
+                .click(100., 218.)
+                .click(240., 218.)
+                .key(KeyCode::PageDown)
+                .key(KeyCode::PageDown)
+                .click(586., 218.);
+            s.0.push(Step::CheckSelection(GameKind::Blocks));
+            s = s.shot("menu_puzzle_page4").click(1000., 568.).wait(6);
+            s.0.push(Step::CheckState(AppState::Playing));
+            s
+        }
+        "game_blocks_intro" => {
+            let mut s = Script::default().goto_menu();
+            s.0.push(Step::SetAge(AgeTier::Senior));
+            s.enter(GameKind::Blocks, 3)
+                .wait(5)
+                .shot("game_blocks_intro")
+        }
+        "game_blocks_tall" => {
+            let mut s = Script::default().goto_menu();
+            s.0.push(Step::SetAge(AgeTier::Junior));
+            s = s
+                .enter(GameKind::Blocks, 4)
+                .tap(InputAction::Primary)
+                .tap(InputAction::Primary)
+                .tap(InputAction::Primary)
+                .tap(InputAction::Primary)
+                .wait(15)
+                .shot("game_blocks_tall")
+                .tap(InputAction::Start);
+            s.0.push(Step::CheckPaused(true));
+            s = s.tap(InputAction::Start).tap(InputAction::Reset).wait(5);
+            s.0.push(Step::CheckSessionLevel(4));
+            s
+        }
+        "game_blocks_junior" | "game_blocks_win" => {
+            let mut s = Script::default().goto_menu();
+            s.0.push(Step::SetAge(AgeTier::Junior));
+            s = s
+                .enter(GameKind::Blocks, 1)
+                .click_world(0., -120.)
+                .click_world(13., -35.)
+                .click_world(13., 15.)
+                .click_world(269., 41.)
+                .wait(14);
+            if scene == "game_blocks_junior" {
+                return Some(s.shot("game_blocks_junior"));
+            }
+            s = s.click_world(269., -33.);
+            s.0.extend([
+                Step::RightClick,
+                Step::Wait(2),
+                Step::ReleaseMouse,
+                Step::Wait(2),
+            ]);
+            s = s.click_world(232., -112.).click_world(195., 41.).wait(62);
+            s.0.push(Step::CheckResult { won: true });
+            s = s.shot("game_blocks_win").tap(InputAction::Start).wait(5);
+            s.0.push(Step::CheckSessionLevel(2));
+            s
+        }
+        "game_blocks_senior" | "game_blocks_wide" => {
+            let mut s = Script::default().goto_menu();
+            s.0.push(Step::SetAge(AgeTier::Senior));
+            let wide = scene == "game_blocks_wide";
+            if wide {
+                s.0.push(Step::SetDisplay(DisplayMode::Widescreen16x9));
+            }
+            s = s.enter(GameKind::Blocks, 10).tap(InputAction::Primary);
+            for action in [
+                InputAction::Right,
+                InputAction::Primary,
+                InputAction::Primary,
+                InputAction::Down,
+                InputAction::Primary,
+                InputAction::Primary,
+                InputAction::Primary,
+                InputAction::Right,
+                InputAction::Primary,
+                InputAction::Down,
+                InputAction::Primary,
+                InputAction::Secondary,
+                InputAction::Primary,
+                InputAction::Primary,
+            ] {
+                s = s.tap(action);
+            }
+            s = s.wait(15).shot(if wide {
+                "game_blocks_wide"
+            } else {
+                "game_blocks_senior"
+            });
+            s.0.push(Step::SetDisplay(DisplayMode::Classic4x3));
+            s
+        }
         "menu_puzzle_page2" => {
             let mut s = Script::default().goto_menu().wait(6).click(100.0, 218.0)
                 .click(240.0, 218.0).click(586.0, 218.0).click(120.0, 280.0);
@@ -1381,6 +1479,7 @@ const COLLECTION_SCENES: &[&str] = &[
     "game_fish_senior",
     "game_sort_senior",
     "game_shadows_senior",
+    "game_blocks_senior",
     "menu_classic_page3",
 ];
 const ISLAND_SCENES: &[&str] = &[
@@ -1486,6 +1585,13 @@ const ALL_SCENES: &[&str] = &[
     "game_sort_senior",
     "game_shadows_junior",
     "game_shadows_senior",
+    "menu_puzzle_page4",
+    "game_blocks_junior",
+    "game_blocks_win",
+    "game_blocks_intro",
+    "game_blocks_tall",
+    "game_blocks_senior",
+    "game_blocks_wide",
     "game_hanoi_mouse_win",
     "game_flash_recall",
     "game_hanoi_wide",
@@ -1574,7 +1680,13 @@ impl Plugin for CapturePlugin {
             }
         } else if matches!(
             self.scene.as_str(),
-            "all" | "boards" | "storybook" | "collection" | "collection_checks" | "islands"
+            "all"
+                | "boards"
+                | "storybook"
+                | "collection"
+                | "collection_checks"
+                | "islands"
+                | "blocks"
         ) {
             for name in ALL_SCENES
                 .iter()
@@ -1583,6 +1695,7 @@ impl Plugin for CapturePlugin {
             {
                 let include = match self.scene.as_str() {
                     "all" => true,
+                    "blocks" => name.starts_with("game_blocks_") || name == "menu_puzzle_page4",
                     "boards" => name.starts_with("board_"),
                     "islands" => {
                         ISLAND_SCENES.contains(&name)
@@ -1774,7 +1887,13 @@ fn drive_capture(
                 }
                 mouse.press(MouseButton::Left);
             }
-            Step::ReleaseMouse => { mouse.release(MouseButton::Left); }
+            Step::RightClick => {
+                mouse.press(MouseButton::Right);
+            }
+            Step::ReleaseMouse => {
+                mouse.release(MouseButton::Left);
+                mouse.release(MouseButton::Right);
+            }
             Step::Key(key, pressed) => {
                 if *pressed { keys.press(*key); } else { keys.release(*key); }
             }

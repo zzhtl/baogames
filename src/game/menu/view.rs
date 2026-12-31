@@ -316,6 +316,43 @@ fn start_key(save: &SaveData) -> String {
     }
 }
 
+// 最后一页只有堆积木，用封面的五块积木示范同一模型的三个投影。
+fn block_example(view: &mut View) {
+    view.surface(
+        Vec2::new(48., 353.),
+        Vec2::new(728., 254.),
+        Color::srgb(0.99, 0.97, 0.89),
+        storybook::EDGE,
+        None,
+    );
+    view.label("同一堆积木，从三个方向看", 75., 389., 22., storybook::INK);
+    view.sticker(GameKind::Blocks, Vec2::new(145., 486.), 137.);
+    view.label("5 块积木", 110., 572., 17., storybook::MUTED);
+    for (i, (name, cols, rows, bits)) in [
+        ("俯视", 2, 2, 0b11_10),
+        ("正面", 2, 3, 0b11_10_10),
+        ("右侧", 2, 3, 0b11_01_01),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let x = 339. + i as f32 * 162.;
+        for cell in 0..cols * rows {
+            let pos = Vec2::new(
+                x + (cell % cols) as f32 * 43. - 42.,
+                486. + (cell / cols) as f32 * 43. - rows as f32 * 21.5,
+            );
+            let ink = if bits & (1 << cell) != 0 {
+                Color::srgb(0.12, 0.34, 0.49)
+            } else {
+                Color::srgb(0.78, 0.87, 0.88)
+            };
+            view.rounded(pos, Vec2::splat(40.), ink, 4.);
+        }
+        view.label(name, x - 17., 572., 17., storybook::INK);
+    }
+}
+
 fn build_library(view: &mut View, save: &SaveData, selected: GameKind, ui: &MenuUiState) {
     let (title, help) = match ui.category {
         GameCategory::Classic => ("经典游戏", "选一张卡带，挑好关卡就能出发。"),
@@ -460,6 +497,9 @@ fn build_library(view: &mut View, save: &SaveData, selected: GameKind, ui: &Menu
             );
             view.label("已选", pos.x + 296.0, pos.y + 24.0, 15.0, storybook::CREAM);
         }
+    }
+    if selected == GameKind::Blocks && games.len() - page * super::GAMES_PER_PAGE == 1 {
+        block_example(view);
     }
     view.surface(
         Vec2::new(824.0, 112.0),

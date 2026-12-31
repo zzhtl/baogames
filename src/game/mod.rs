@@ -570,6 +570,7 @@ pub fn run() {
             training::input.after(pause_and_result_input),
             training::render,
             training::animate_shells,
+            training::animate_blocks,
         )
             .chain()
             .run_if(in_state(AppState::Playing))
@@ -663,7 +664,9 @@ fn setup_game(
         GameKind::GoNoGo | GameKind::Detective | GameKind::FishFocus => MusicKind::Schulte,
         GameKind::StarTrail => MusicKind::MazeRun,
         GameKind::Pipes | GameKind::FruitSort => MusicKind::LinkUp,
-        GameKind::Hanoi | GameKind::LightsOut | GameKind::Coding => MusicKind::Sokoban,
+        GameKind::Hanoi | GameKind::LightsOut | GameKind::Coding | GameKind::Blocks => {
+            MusicKind::Sokoban
+        }
         GameKind::Xiangqi
         | GameKind::Go
         | GameKind::Junqi

@@ -98,6 +98,11 @@ fn all_training_games_generate_valid_boards_for_both_ages_and_every_level() {
                             assert!(g.baskets.iter().any(Vec::is_empty));
                             assert!(g.baskets.iter().all(|b| b.len() <= g.capacity));
                         }
+                        Challenge::Blocks(g) => {
+                            assert_eq!(g.model.len(), cols * rows);
+                            assert!(!g.solved() && (2..=4).contains(&g.limit()));
+                            assert_eq!(g.views, age == AgeTier::Senior && level >= 3);
+                        }
                         Challenge::Shadows(g) => {
                             let mut options = g.tokens.clone();
                             options.sort();
@@ -801,4 +806,47 @@ fn forest_baskets_can_be_sorted_through_legal_moves_only() {
             }
         }
     }
+}
+
+#[test]
+fn clicking_an_empty_stack_with_remove_still_moves_the_visible_cursor() {
+    let mut app = App::new();
+    app.init_resource::<Time>()
+        .init_resource::<ActionState>()
+        .init_resource::<SaveData>()
+        .init_resource::<NextState<AppState>>()
+        .add_message::<PlaySfx>()
+        .insert_resource(GamePointer {
+            pos: Some(Vec2::new(269., 41.)),
+            right: true,
+            ..default()
+        })
+        .insert_resource(GameSession {
+            kind: GameKind::Blocks,
+            level: 1,
+            score: 0,
+            lives: 3,
+            paused: false,
+            finished: false,
+            won: false,
+            status: String::new(),
+        })
+        .add_systems(Startup, |mut commands: Commands| {
+            setup_stage(&mut commands, GameKind::Blocks, 1, AgeTier::Junior);
+        })
+        .add_systems(
+            Update,
+            (
+                |mut stage: ResMut<TrainingStage>| {
+                    stage.started = true;
+                    stage.dirty = false;
+                },
+                input,
+            )
+                .chain(),
+        );
+    app.update();
+    let stage = app.world().resource::<TrainingStage>();
+    assert_eq!(stage.cursor, 1);
+    assert!(stage.dirty);
 }

@@ -1,4 +1,7 @@
+mod blocks;
 mod games;
+pub(in crate::game) use blocks::animate_blocks;
+pub(super) use blocks::cell_at;
 pub(in crate::game) use games::animate_shells;
 
 use super::{
@@ -226,12 +229,14 @@ fn controls(kind: GameKind) -> (&'static str, &'static str) {
         GameKind::FishFocus => ("确认方向", ""),
         GameKind::FruitSort => ("拿起 / 放下", "放回 / 撤销"),
         GameKind::Shadows => ("选择 / 取消", "提交检查"),
+        GameKind::Blocks => ("放一块", "拿一块"),
         _ => ("确认", "取消"),
     }
 }
 
 fn board(draw: &mut Draw, stage: &TrainingStage, session: &GameSession) {
     match &stage.challenge {
+        Challenge::Blocks(g) => draw.blocks(g, stage.cursor),
         Challenge::StarTrail(g) => draw.star_trail(g),
         Challenge::Pipes(g) => draw.pipes(g, stage.cursor),
         Challenge::Shells(g) => draw.shells(g, stage.cursor),
@@ -745,7 +750,14 @@ pub(in crate::game) fn render(
         UiAction::Restart,
         false,
     );
-    let (skill, instruction, help) = instructions(stage.kind);
+    let (skill, instruction, help) = match &stage.challenge {
+        Challenge::Blocks(g) if g.views => (
+            "三视图挑战",
+            "用指定数量的积木，让三个视图都相符",
+            "俯视图看哪些格子有积木。正面看每列最高处，右侧从左往右看前排到后排。点格子放，右键拿，搭法可以不止一种。",
+        ),
+        _ => instructions(stage.kind),
+    };
     draw.text(
         instruction,
         Vec2::new(0.0, 171.0),
@@ -792,7 +804,10 @@ pub(in crate::game) fn render(
             );
         }
     }
-    let (primary, secondary) = controls(stage.kind);
+    let (primary, secondary) = match &stage.challenge {
+        Challenge::Blocks(g) if stage.cursor == g.built.len() => ("转动", ""),
+        _ => controls(stage.kind),
+    };
     draw.button(
         &format!(
             "{}  {}",
