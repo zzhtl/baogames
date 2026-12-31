@@ -109,6 +109,7 @@ pub(super) fn token_cover(kind: GameKind) -> Option<usize> {
 
 #[derive(Clone, Copy)]
 pub(super) enum Sheet {
+    Journey,
     Blocks,
     Rally,
     Mine,
@@ -119,6 +120,7 @@ pub(super) enum Sheet {
 
 pub(super) fn adventure_cover(kind: GameKind) -> Option<(Sheet, usize)> {
     Some(match kind {
+        GameKind::Journey => (Sheet::Journey, 0),
         GameKind::Blocks => (Sheet::Blocks, 0),
         GameKind::Rally => (Sheet::Rally, 6),
         GameKind::Escort => (Sheet::Roles, 0),

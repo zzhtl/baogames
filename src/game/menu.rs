@@ -21,6 +21,7 @@ pub(super) use view::{MenuArt, MenuCamera, MenuPointer, menu_pointer, reset_curs
 enum MenuPage {
     #[default]
     Library,
+    Album,
     Settings,
     Controls,
 }
@@ -251,6 +252,7 @@ pub(super) fn menu_input(
                 sfx.write(PlaySfx(SfxKind::MenuMove));
             }
             MenuTarget::Settings => ui.page = MenuPage::Settings,
+            MenuTarget::Album => ui.page = MenuPage::Album,
             MenuTarget::Launch => start = true,
             MenuTarget::Stage(delta) => {
                 ui.library_focus = LibraryFocus::Stage;
@@ -321,7 +323,16 @@ pub(super) fn menu_input(
         changed = true;
     }
 
+    if ui.page == MenuPage::Library && reset {
+        ui.page = MenuPage::Album;
+        changed = true;
+    } else if ui.page == MenuPage::Album && (reset || back || secondary || start || primary) {
+        ui.page = MenuPage::Library;
+        rebuild(&mut commands, &entities, &font, &save, selected.0, &ui);
+        return;
+    }
     match ui.page {
+        MenuPage::Album => {}
         MenuPage::Library => match ui.library_focus {
             LibraryFocus::Tabs => {
                 if left || right {

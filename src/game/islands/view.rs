@@ -1,5 +1,6 @@
 mod adventure;
 mod effects;
+mod journey;
 mod roles;
 use super::{Game, Stage, brawl, dive, glide, mine, paint, ruins, spirits};
 use super::{dragon, escort, knight, mage, ninja};
@@ -45,7 +46,9 @@ pub(in crate::game) fn setup_stage(
         GameKind::Mine if (level - 1) / 5 % 2 == 1 => art.collection.horizon(4, size),
         _ => art.scene(kind, size),
     };
-    commands.spawn((bg, Transform::from_xyz(0., 0., -10.), GameEntity));
+    if kind != GameKind::Journey {
+        commands.spawn((bg, Transform::from_xyz(0., 0., -10.), GameEntity));
+    }
     // 九宫格裁切信息会留在实体上，面板和普通精灵要分别复用。
     for _ in 0..300 {
         commands.spawn((Sprite::default(), Visibility::Hidden, Picture, GameEntity));
@@ -53,7 +56,9 @@ pub(in crate::game) fn setup_stage(
     for _ in 0..56 {
         commands.spawn((Sprite::default(), Visibility::Hidden, Panel, GameEntity));
     }
-    for _ in 0..32 {
+    // 仙市的十六张货签每张有名称和价格两行。
+    let labels = if kind == GameKind::Journey { 44 } else { 32 };
+    for _ in 0..labels {
         commands.spawn((
             Text2d::default(),
             pixel_font(font, 16.),
@@ -157,6 +162,7 @@ impl Draw<'_> {
         }
         let atlas = &self.art.collection;
         let (chapters, tips, action) = match &stage.game {
+            Game::Journey(g) => return self.journey_intro(g),
             Game::Escort(_) => {
                 (self.sprite)(atlas.role(1, 143.), Vec2::new(-210., 65. + bob), 1., 0.);
                 (self.sprite)(atlas.role(0, 175.), Vec2::new(-46., 94. - bob), 3., 0.09);
@@ -421,6 +427,15 @@ pub(in crate::game) fn render(
             *visible = Visibility::Inherited;
         },
     };
+    if let Game::Journey(g) = &stage.game {
+        let offset = (0.5 - g.pos.x / g.finish()) * 198.;
+        (draw.sprite)(
+            art.journey.vista(session.level, Vec2::new(1172., 540.)),
+            Vec2::X * offset,
+            -10.,
+            0.,
+        );
+    }
     let pos = Vec2::new(-234., 241.);
     draw.panel(pos, Vec2::new(212., 38.), NAVY, 14.);
     let mask = if stage.ready {
@@ -428,12 +443,18 @@ pub(in crate::game) fn render(
     } else {
         stage.goals(&session).mask
     };
-    (draw.text)(
-        &format!("{}  {:02} 关", session.kind.short_title(), session.level),
-        pos - Vec2::X * 32.,
-        16.,
-        CREAM,
-    );
+    if let Some((name, until)) = stage.gift
+        && stage.frame < until
+    {
+        (draw.text)(&format!("奇遇 · {name}"), pos - Vec2::X * 32., 16., HONEY);
+    } else {
+        (draw.text)(
+            &format!("{}  {:02} 关", session.kind.short_title(), session.level),
+            pos - Vec2::X * 32.,
+            16.,
+            CREAM,
+        );
+    }
     for i in 0..3 {
         let at = Vec2::new(-181. + i as f32 * 19., 241.);
         (draw.sprite)(art.challenge_star(mask, i, 20.), at, 18., 0.);
@@ -445,6 +466,7 @@ pub(in crate::game) fn render(
             Game::Escort(game) => draw.escort(game, &session),
             Game::Ninja(game) => draw.ninja(game, &session),
             Game::Knight(game) => draw.knight(game, &session),
+            Game::Journey(game) => draw.journey(game, &session),
             Game::Mage(game) => draw.mage(game, &session),
             Game::Dragon(game) => draw.dragon(game, &session),
             Game::Mine(game) => draw.mine(game, &session),

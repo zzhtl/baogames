@@ -41,6 +41,8 @@ pub(super) struct RushStage {
     controls: Controls,
     jump: TapBuffer,
     ready: bool,
+    lucky: bool,
+    tailwind: f32,
 }
 
 impl RushStage {
@@ -58,6 +60,8 @@ impl RushStage {
             controls: default(),
             jump: default(),
             ready: true,
+            lucky: rand::random::<f32>() < 0.35,
+            tailwind: 0.,
         }
     }
 }
@@ -142,6 +146,12 @@ fn tick(
     };
     let k = &mut stage.race;
     let sound = k.step(dt, input);
+    stage.tailwind = (stage.tailwind - dt).max(0.);
+    if stage.lucky && k.tricks > 0 {
+        stage.lucky = false;
+        stage.tailwind = 1.8;
+        k.boost = k.boost.max(4.5);
+    }
     if k.distance >= k.finish() {
         session.finished = true;
         session.won = k.rank() <= k.target();

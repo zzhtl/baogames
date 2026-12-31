@@ -6,9 +6,9 @@ use crate::common::constants::SAVE_FILE;
 use crate::common::settings::UserSettings;
 
 const SAVE_MAGIC: [u8; 4] = *b"BAOG";
-const SAVE_VERSION: u16 = 11;
+const SAVE_VERSION: u16 = 12;
 
-/// 经典占 0..8 和 38..50，益智占 8..26、32..38 和 50，棋类保持在 26..32。
+/// 经典占 0..8、38..50 和 51，益智占 8..26、32..38 和 50，棋类保持在 26..32。
 ///
 /// 新增游戏在末尾追加。替换游戏保留编号，旧存档迁移时重置对应进度。
 pub(super) const SAVE_SLOTS: usize = GameKind::ALL.len();
@@ -230,6 +230,7 @@ pub(super) enum GameKind {
     Mage,
     Dragon,
     Blocks,
+    Journey,
 }
 
 impl GameKind {
@@ -255,6 +256,7 @@ impl GameKind {
         GameKind::Knight,
         GameKind::Mage,
         GameKind::Dragon,
+        GameKind::Journey,
     ];
 
     /// 益智栏按大厅显示顺序排列，新增游戏的存档槽位在棋类之后。
@@ -348,6 +350,7 @@ impl GameKind {
         GameKind::Mage,
         GameKind::Dragon,
         GameKind::Blocks,
+        GameKind::Journey,
     ];
 
     pub(super) const TRAINING: &[GameKind] = &[
@@ -423,6 +426,7 @@ impl GameKind {
             GameKind::Mage => 48,
             GameKind::Dragon => 49,
             GameKind::Blocks => 50,
+            GameKind::Journey => 51,
         }
     }
 
@@ -489,6 +493,7 @@ impl GameKind {
             GameKind::Mage => "49 星塔法师",
             GameKind::Dragon => "50 驯龙山谷",
             GameKind::Blocks => "51 堆积木",
+            GameKind::Journey => "52 西游记世界",
         }
     }
 
@@ -545,6 +550,7 @@ impl GameKind {
             GameKind::Mage => "布雷阵、冰封三路，用火球守住星塔",
             GameKind::Dragon => "驯龙破笼，躲开追兵，护送龙蛋归巢",
             GameKind::Blocks => "照着模型搭积木，再挑战从三个方向看图搭建",
+            GameKind::Journey => "挥棒闯六境，逛仙市，寻宝破阵过三十六关",
         }
     }
 
@@ -563,6 +569,7 @@ impl GameKind {
                 | Self::Knight
                 | Self::Mage
                 | Self::Dragon
+                | Self::Journey
         )
     }
 
@@ -573,6 +580,7 @@ impl GameKind {
     pub(super) const fn max_level(self) -> u8 {
         match self {
             GameKind::SuperMario => 4,
+            GameKind::Journey => 36,
             GameKind::Mine | GameKind::Rally => 20,
             Self::Xiangqi
             | Self::Go
@@ -628,19 +636,28 @@ impl TapBuffer {
 }
 
 #[derive(Resource, Clone, Serialize, Deserialize)]
-pub(super) struct SaveData<const N: usize = SAVE_SLOTS> {
+pub(super) struct SaveData {
     #[serde(with = "slots")]
-    pub(super) high_scores: [u32; N],
+    pub(super) high_scores: [u32; SAVE_SLOTS],
     #[serde(with = "slots")]
-    pub(super) unlocked_levels: [u8; N],
+    pub(super) unlocked_levels: [u8; SAVE_SLOTS],
     #[serde(with = "slots")]
-    pub(super) selected_levels: [u8; N],
+    pub(super) selected_levels: [u8; SAVE_SLOTS],
     pub(super) settings: UserSettings,
     pub(super) age_tier: AgeTier,
     pub(super) board_mode: BoardMode,
     pub(super) difficulty: Difficulty,
     #[serde(with = "slots")]
-    pub(super) stars: [[u8; 20]; N],
+    pub(super) stars: [Vec<u8>; SAVE_SLOTS],
+    pub(super) album: super::surprise::Album,
+}
+
+// v10 和 v11 在原字段后追加每款游戏 20 个固定星级槽。
+#[derive(Deserialize)]
+struct SaveDataV11<const N: usize> {
+    base: SaveDataV9<N>,
+    #[serde(with = "slots")]
+    stars: [[u8; 20]; N],
 }
 
 /// v6 到 v9 只有槽位数不同，旧档没有逐关挑战。
@@ -685,7 +702,8 @@ impl Default for SaveData {
             age_tier: AgeTier::default(),
             board_mode: BoardMode::default(),
             difficulty: Difficulty::default(),
-            stars: [[0; 20]; SAVE_SLOTS],
+            stars: std::array::from_fn(|i| vec![0; GameKind::ALL[i].max_level() as usize]),
+            album: default(),
         }
     }
 }
@@ -810,23 +828,8 @@ impl SaveData {
         {
             let mut data = match header.version {
                 SAVE_VERSION => bincode::deserialize::<SaveEnvelope>(bytes).ok()?.data,
-                10 => {
-                    let old = bincode::deserialize::<SaveEnvelope<SaveData<50>>>(bytes)
-                        .ok()?
-                        .data;
-                    let mut data = Self {
-                        settings: old.settings,
-                        age_tier: old.age_tier,
-                        board_mode: old.board_mode,
-                        difficulty: old.difficulty,
-                        ..Self::default()
-                    };
-                    data.high_scores[..50].copy_from_slice(&old.high_scores);
-                    data.unlocked_levels[..50].copy_from_slice(&old.unlocked_levels);
-                    data.selected_levels[..50].copy_from_slice(&old.selected_levels);
-                    data.stars[..50].copy_from_slice(&old.stars);
-                    data
-                }
+                11 => Self::expand_stars::<51>(bytes)?,
+                10 => Self::expand_stars::<50>(bytes)?,
                 9 => Self::expand_slots::<50>(bytes)?,
                 8 => Self::expand_slots::<43>(bytes)?,
                 7 => Self::expand_slots::<40>(bytes)?,
@@ -893,10 +896,26 @@ impl SaveData {
         }
     }
 
+    fn expand_stars<const N: usize>(bytes: &[u8]) -> Option<Self> {
+        let old = bincode::deserialize::<SaveEnvelope<SaveDataV11<N>>>(bytes)
+            .ok()?
+            .data;
+        let mut data = Self::migrate_slots(old.base);
+        for (dest, src) in data.stars.iter_mut().zip(old.stars) {
+            let len = dest.len().min(src.len());
+            dest[..len].copy_from_slice(&src[..len]);
+        }
+        Some(data)
+    }
+
     fn expand_slots<const N: usize>(bytes: &[u8]) -> Option<Self> {
         let old = bincode::deserialize::<SaveEnvelope<SaveDataV9<N>>>(bytes)
             .ok()?
             .data;
+        Some(Self::migrate_slots(old))
+    }
+
+    fn migrate_slots<const N: usize>(old: SaveDataV9<N>) -> Self {
         let mut data = Self {
             settings: old.settings,
             age_tier: old.age_tier,
@@ -907,7 +926,7 @@ impl SaveData {
         data.high_scores[..N].copy_from_slice(&old.high_scores);
         data.unlocked_levels[..N].copy_from_slice(&old.unlocked_levels);
         data.selected_levels[..N].copy_from_slice(&old.selected_levels);
-        Some(data)
+        data
     }
 
     fn migrate_v3(old: SaveDataV3) -> Self {
@@ -977,6 +996,7 @@ impl SaveData {
         for (index, kind) in GameKind::ALL.iter().copied().enumerate() {
             let max = kind.max_level();
             self.unlocked_levels[index] = self.unlocked_levels[index].clamp(1, max);
+            self.stars[index].resize(max as usize, 0);
             for (level, stars) in self.stars[index].iter_mut().enumerate() {
                 *stars = if kind.has_challenges()
                     && level < self.unlocked_levels[index] as usize
@@ -1037,9 +1057,9 @@ mod save_tests {
     }
 
     #[test]
-    fn current_envelope_round_trips_settings_and_all_51_slots() {
+    fn current_envelope_round_trips_settings_and_all_52_slots() {
         let mut data = SaveData::default();
-        assert_eq!(SAVE_SLOTS, 51);
+        assert_eq!(SAVE_SLOTS, 52);
         for (i, kind) in GameKind::ALL.iter().enumerate() {
             data.high_scores[i] = i as u32 + 1;
             data.unlocked_levels[i] = kind.max_level();
@@ -1048,6 +1068,8 @@ mod save_tests {
         data.settings.display_mode = DisplayMode::Widescreen16x9;
         data.settings.gameplay_profile = GameplayProfile::Assist;
         data.age_tier = AgeTier::Senior;
+        data.album.counts[11] = 2;
+        data.stars[GameKind::Journey.index()][35] = 7;
         let envelope = SaveEnvelope {
             magic: SAVE_MAGIC,
             version: SAVE_VERSION,
@@ -1058,6 +1080,8 @@ mod save_tests {
         assert_eq!(decoded.high_scores, data.high_scores);
         assert_eq!(decoded.unlocked_levels, data.unlocked_levels);
         assert_eq!(decoded.selected_levels, data.selected_levels);
+        assert_eq!(decoded.stars[GameKind::Journey.index()][35], 7);
+        assert_eq!(decoded.album.counts[11], 2);
         assert_eq!(decoded.settings.display_mode, DisplayMode::Widescreen16x9);
         assert_eq!(decoded.settings.gameplay_profile, GameplayProfile::Assist);
         assert_eq!(decoded.age_tier, AgeTier::Senior);
@@ -1300,6 +1324,35 @@ mod save_tests {
     }
 
     #[test]
+    fn v11_keeps_blocks_and_island_stars_when_adding_a_new_adventure() {
+        let mut stars = vec![[0u8; 20]; 51];
+        stars[39][19] = 7;
+        let mut levels = vec![3u8; 51];
+        levels[39] = 20;
+        let bytes = bincode::serialize(&SaveEnvelope {
+            magic: SAVE_MAGIC,
+            version: 11,
+            data: (
+                vec![128u32; 51],
+                levels.clone(),
+                levels,
+                UserSettings::default(),
+                AgeTier::Senior,
+                BoardMode::Computer,
+                Difficulty::Hard,
+                stars,
+            ),
+        })
+        .unwrap();
+        assert!(SaveData::decode(&bytes[..bytes.len() - 1]).is_none());
+        let data = SaveData::decode(&bytes).unwrap();
+        assert_eq!(data.high_scores.len(), 52);
+        assert_eq!(data.stars[39][19], 7);
+        assert_eq!(data.high_scores[50..], [128, 0]);
+        assert_eq!(data.selected_levels[50..], [3, 1]);
+    }
+
+    #[test]
     fn v10_adds_an_empty_slot_and_keeps_all_stars() {
         let mut scores = vec![111u32; 50];
         scores[49] = 630;
@@ -1322,11 +1375,11 @@ mod save_tests {
         .unwrap();
         assert!(SaveData::decode(&bytes[..bytes.len() - 1]).is_none());
         let data = SaveData::decode(&bytes).unwrap();
-        assert_eq!(data.high_scores.len(), 51);
-        assert_eq!(data.high_scores[49..], [630, 0]);
+        assert_eq!(data.high_scores.len(), 52);
+        assert_eq!(data.high_scores[49..], [630, 0, 0]);
         assert_eq!(data.stars[49][5], 7);
-        assert_eq!(data.unlocked_levels[49..], [7, 1]);
-        assert_eq!(data.selected_levels[49..], [5, 1]);
+        assert_eq!(data.unlocked_levels[49..], [7, 1, 1]);
+        assert_eq!(data.selected_levels[49..], [5, 1, 1]);
         assert_eq!(data.age_tier, AgeTier::Senior);
     }
 
@@ -1356,7 +1409,7 @@ mod save_tests {
         assert_eq!(data.unlocked_levels[..50], old.unlocked_levels);
         assert_eq!(data.selected_levels[..50], old.selected_levels);
         assert_eq!(data.settings.music_volume, 0.25);
-        assert_eq!(data.stars, [[0; 20]; SAVE_SLOTS]);
+        assert!(data.stars.iter().flatten().all(|&n| n == 0));
         let i = GameKind::Mine.index();
         data.stars[i][19] = 5;
         data.stars[i][18] = 255;

@@ -81,6 +81,7 @@ pub(in crate::game) fn reset_cursor(mut commands: Commands, windows: Query<Entit
 pub(super) enum MenuTarget {
     Game(GameKind),
     Category(GameCategory),
+    Album,
     Settings,
     Launch,
     Stage(i8),
@@ -282,6 +283,7 @@ impl View<'_, '_, '_> {
                     | MenuTarget::Difficulty(_)
                     | MenuTarget::GoSize(_)
                     | MenuTarget::Settings
+                    | MenuTarget::Album
                     | MenuTarget::Page(_)
                     | MenuTarget::Launch
             );
@@ -475,6 +477,18 @@ fn build_library(view: &mut View, save: &SaveData, selected: GameKind, ui: &Menu
                 } else {
                     Color::srgb(0.83, 0.79, 0.65)
                 };
+                if kind == GameKind::Journey {
+                    view.rounded(
+                        pos + Vec2::new(
+                            225. + 10. * f32::from(index % 12),
+                            41. + 9. * f32::from(index / 12),
+                        ),
+                        Vec2::splat(7.),
+                        color,
+                        3.,
+                    );
+                    continue;
+                }
                 let y = if kind.max_level() > 10 {
                     45.0 + 12.0 * f32::from(index / 10)
                 } else {
@@ -711,6 +725,7 @@ fn stage_options(view: &mut View, save: &SaveData, selected: GameKind, ui: &Menu
             GameKind::Knight => "左键移动挥剑，蓝光右键架盾，红光退",
             GameKind::Mage => "左键换路开火，点圆环布阵，右键冰封",
             GameKind::Dragon => "左键移动喂龙，右键喷火，分批送蛋",
+            GameKind::Journey => "左键走位挥棒，右键跳跃，点仙市买宝",
             _ => "通关后自动解锁下一关",
         };
         view.label(tip, 848.0, 494.0, 17.0, storybook::PINE);
@@ -786,6 +801,73 @@ fn board_options(view: &mut View, save: &SaveData, ui: &MenuUiState, selected: G
         }
         BoardMode::Local => view.paragraph("两人共用棋盘，轮流执子。", 848.0, 459.0, 350.0),
     }
+}
+
+fn build_album(view: &mut View, save: &SaveData) {
+    use crate::game::surprise::STAMPS;
+    view.rounded(
+        Vec2::new(42., 111.),
+        Vec2::new(1196., 517.),
+        storybook::CREAM,
+        0.5,
+    );
+    let count = save.album.collected();
+    view.label(
+        &format!("奇遇册   {count} / 16"),
+        77.,
+        153.,
+        29.,
+        storybook::INK,
+    );
+    view.label(
+        &format!(
+            "每种图案为西游记世界增加 3 枚开局铜钱    ·    已加 {} 枚",
+            count * 3
+        ),
+        610.,
+        154.,
+        18.,
+        storybook::PINE,
+    );
+    for (i, &(icon, name)) in STAMPS.iter().enumerate() {
+        let n = save.album.counts[i];
+        let at = Vec2::new(75. + (i % 4) as f32 * 286., 198. + (i / 4) as f32 * 103.);
+        view.rounded(
+            at,
+            Vec2::new(270., 92.),
+            if n > 0 {
+                Color::srgb(0.82, 0.92, 0.8)
+            } else {
+                Color::srgb(0.91, 0.87, 0.77)
+            },
+            1.,
+        );
+        let mut sprite = view.art.story.collection.token(icon, 70.);
+        if n == 0 {
+            sprite.color = storybook::INK.with_alpha(0.23);
+        }
+        view.picture(sprite, at + Vec2::new(48., 46.), 2.);
+        view.label(
+            if n > 0 { name } else { "尚未遇见" },
+            at.x + 98.,
+            at.y + 33.,
+            21.,
+            storybook::INK,
+        );
+        let detail = if n > 0 {
+            format!("遇见 {n} 次")
+        } else {
+            "通关有机会获得".into()
+        };
+        view.label(&detail, at.x + 98., at.y + 64., 15., storybook::MUTED);
+    }
+    view.label(
+        "任意游戏获胜或完成棋课都有机会触发奇遇。首次必得，之后最多三次成功就能再遇见。",
+        88.,
+        681.,
+        19.,
+        storybook::CREAM,
+    );
 }
 
 fn build_settings(view: &mut View, save: &SaveData, ui: &MenuUiState) {
@@ -1024,9 +1106,9 @@ pub(super) fn build_menu(
         commands,
         art,
         surface_depth: 1.0,
-        library: ui.page == MenuPage::Library,
+        library: matches!(ui.page, MenuPage::Library | MenuPage::Album),
     };
-    if ui.page == MenuPage::Library {
+    if view.library {
         view.picture(
             StoryArt::picture(
                 if ui.category == GameCategory::Puzzle {
@@ -1058,6 +1140,19 @@ pub(super) fn build_menu(
         );
         view.label("BaoGames", 124.0, 43.0, 32.0, storybook::CREAM);
         view.label("小熊猫游乐场", 320.0, 45.0, 22.0, storybook::HONEY);
+        if ui.page == MenuPage::Library {
+            view.button(
+                &format!(
+                    "{}  奇遇册  {}/16",
+                    key(save, InputAction::Reset),
+                    save.album.collected()
+                ),
+                Vec2::new(665., 24.),
+                Vec2::new(210., 40.),
+                MenuTarget::Album,
+                false,
+            );
+        }
         view.label(
             &format!("共 {} 款游戏", GameKind::ALL.len()),
             924.0,
@@ -1097,6 +1192,7 @@ pub(super) fn build_menu(
     );
     match ui.page {
         MenuPage::Library => build_library(&mut view, save, selected, ui),
+        MenuPage::Album => build_album(&mut view, save),
         MenuPage::Settings => build_settings(&mut view, save, ui),
         MenuPage::Controls => build_controls(&mut view, save, ui),
     }

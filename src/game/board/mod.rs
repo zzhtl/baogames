@@ -60,6 +60,10 @@ pub(super) struct BoardStage {
 }
 
 impl BoardStage {
+    pub(super) fn lesson_complete(&self) -> bool {
+        self.lesson.as_ref().is_some_and(|l| l.solved)
+    }
+
     fn new(kind: GameKind, mode: BoardMode, difficulty: Difficulty, go_size: GoSize) -> Self {
         let pos = Position::new(kind, go_size);
         let moves = pos.legal();

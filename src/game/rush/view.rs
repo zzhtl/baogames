@@ -231,6 +231,8 @@ fn readouts(stage: &RushStage) -> [String; 3] {
         } else {
             "准备着陆，来不及翻滚了！".into()
         }
+    } else if stage.tailwind > 0. {
+        "奇遇 · 顺风起飞！翻滚喷射延长至 4.5 秒".into()
     } else if k.landed > 0. {
         format!("漂亮着陆！第 {} 次翻滚喷射", k.tricks)
     } else if k.overtake > 0. {

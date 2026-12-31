@@ -4,6 +4,7 @@ mod dive;
 mod dragon;
 mod escort;
 mod glide;
+mod journey;
 mod knight;
 mod mage;
 mod mine;
@@ -72,6 +73,7 @@ enum Game {
     Escort(escort::Escort),
     Ninja(ninja::Ninja),
     Knight(knight::Knight),
+    Journey(Box<journey::Journey>),
     Mage(mage::Mage),
     Dragon(dragon::Dragon),
 
@@ -91,6 +93,10 @@ pub(super) struct Stage {
     controls: Controls,
     taps: [TapBuffer; 2],
     frame: u32,
+    lucky: bool,
+    gift: Option<(&'static str, u32)>,
+    #[cfg(feature = "devtools")]
+    touring: bool,
 }
 
 impl Stage {
@@ -99,6 +105,7 @@ impl Stage {
             GameKind::Escort => Game::Escort(escort::Escort::new(level)),
             GameKind::Ninja => Game::Ninja(ninja::Ninja::new(level)),
             GameKind::Knight => Game::Knight(knight::Knight::new(level)),
+            GameKind::Journey => Game::Journey(Box::new(journey::Journey::new(level))),
             GameKind::Mage => Game::Mage(mage::Mage::new(level)),
             GameKind::Dragon => Game::Dragon(dragon::Dragon::new(level)),
             GameKind::Ruins => Game::Ruins(Ruins::new(level)),
@@ -116,7 +123,46 @@ impl Stage {
             controls: default(),
             taps: default(),
             frame: 0,
+            lucky: rand::random::<f32>() < 0.35,
+            gift: None,
+            #[cfg(feature = "devtools")]
+            touring: false,
         }
+    }
+
+    #[cfg(feature = "devtools")]
+    pub(super) fn tour_until(&mut self, percent: u8, session: &GameSession) -> bool {
+        let Game::Journey(g) = &self.game else {
+            panic!("西游试玩需要冒险场景")
+        };
+        assert!(
+            g.ticks < 4800 && !g.shopping,
+            "第 {} 关停在 {}，目标 {}/{}",
+            session.level,
+            g.pos,
+            g.collected,
+            g.total
+        );
+        self.touring = !session.finished
+            && (percent == 100 || g.pos.x < g.finish() * f32::from(percent) * 0.01);
+        if session.finished {
+            eprintln!(
+                "西游试玩 {:02} {} 通过={} 帧={} 血={} 伤={} 目标={}/{} 宝箱={} 奇遇={} 得分={}",
+                session.level,
+                g.route.name,
+                session.won,
+                g.ticks,
+                g.hp,
+                g.damage,
+                g.collected,
+                g.total,
+                g.treasure,
+                g.fortunes,
+                session.score
+            );
+            assert!(session.won && g.treasure);
+        }
+        self.touring
     }
 
     pub(super) fn goals(&self, s: &GameSession) -> Goals {
@@ -124,6 +170,7 @@ impl Stage {
         let (skill, mastery) = match &self.game {
             Game::Escort(g) => (("连灭三蜂", g.best_chain >= 3), ("反弹蜂刺", g.reflected)),
             Game::Knight(g) => (("精准格挡", g.precise), clean),
+            Game::Journey(g) => return g.goals(s.won),
             Game::Mine(g) => (
                 ("连收三颗", g.shields > 0),
                 ("宝石全收", g.gems as usize == g.obstacles.len()),
@@ -163,6 +210,12 @@ impl Stage {
     fn tick(&mut self, session: &mut GameSession) -> Option<SfxKind> {
         self.frame += 1;
         let mut input = self.controls;
+        #[cfg(feature = "devtools")]
+        if self.touring
+            && let Game::Journey(g) = &self.game
+        {
+            input = g.play_input(true);
+        }
         // 物理步先减冷却再判定。只缓存瞬时动作，回合选择和持续移动直接传递。
         let ready = match &self.game {
             Game::Escort(g) => (g.reload <= 1, g.shield <= 1),
@@ -178,7 +231,7 @@ impl Stage {
                 let free = g.reset == 0 && g.impact <= 19 && g.fighters[0].stunned == 0;
                 (free && g.fighters[0].fist <= 1, free)
             }
-            Game::Ninja(_) | Game::Spirits(_) => (true, true),
+            Game::Ninja(_) | Game::Spirits(_) | Game::Journey(_) => (true, true),
         };
         input.primary = self.taps[0].take(input.primary, ready.0);
         input.secondary = self.taps[1].take(input.secondary, ready.1);
@@ -189,10 +242,11 @@ impl Stage {
             held: input.held,
             ..default()
         };
-        match &mut self.game {
+        let sound = match &mut self.game {
             Game::Escort(game) => game.step(input, session, self.frame),
             Game::Ninja(game) => game.step(input, session, self.frame),
             Game::Knight(game) => game.step(input, session, self.frame),
+            Game::Journey(game) => game.step(input, session),
             Game::Mage(game) => game.step(input, session, self.frame),
             Game::Dragon(game) => game.step(input, session, self.frame),
             Game::Ruins(game) => game.step(input, session, self.frame),
@@ -202,8 +256,98 @@ impl Stage {
             Game::Brawl(game) => game.step(input, session, self.frame),
             Game::Dive(game) => game.step(input, session, self.frame),
             Game::Glide(game) => game.step(input, session),
+        };
+        if self.lucky
+            && !session.finished
+            && let Some(name) = self.surprise()
+        {
+            self.lucky = false;
+            self.gift = Some((name, self.frame + 108));
+            return Some(SfxKind::Powerup);
         }
+        sound
     }
+
+    // 每局只抽一次，等玩家主动达成条件才给奖励。避免高帧率或原地等待刷出奖励。
+    fn surprise(&mut self) -> Option<&'static str> {
+        Some(match &mut self.game {
+            Game::Escort(g) if g.chain >= 2 => {
+                g.shield = g.shield.max(334);
+                "飞艇援护"
+            }
+            Game::Knight(g) if g.precise && g.stun > 0 => {
+                g.stun += 27;
+                "破绽延长"
+            }
+            Game::Mine(g) if g.gems >= 2 && !g.shield => {
+                g.shield = true;
+                "赠送护罩"
+            }
+            Game::Ruins(g) if g.rung > 0 => {
+                for f in &mut g.ghosts {
+                    f.pos += (f.pos - g.pos).normalize_or(Vec2::X) * 94.;
+                    f.pos = f.pos.clamp(Vec2::new(-290., -155.), Vec2::new(290., 155.));
+                }
+                "钟声退敌"
+            }
+            Game::Spirits(g) if g.countered && g.hp < spirits::TEAM_HP => {
+                g.hp = (g.hp + 8).min(spirits::TEAM_HP);
+                "星灵疗愈"
+            }
+            Game::Paint(g) if g.captured => {
+                g.robots[0].charge = paint::FULL;
+                "能量全满"
+            }
+            Game::Dive(g) if g.chests.len() < g.total => {
+                g.air = (g.air + 240).min(dive::AIR);
+                "补充氧气"
+            }
+            Game::Glide(g) if g.streak >= 2 => {
+                g.dash = if g.dash > 96 { 128 } else { 0 };
+                "冲刺焕新"
+            }
+            Game::Brawl(g) if g.finished_combo => {
+                g.fighters[0].damage = g.fighters[0].damage.saturating_sub(36);
+                g.fighters[1].stunned = g.fighters[1].stunned.max(35);
+                "追击时刻"
+            }
+            Game::Ninja(g) if g.carrying => {
+                g.limit += 3;
+                "多走三步"
+            }
+            Game::Mage(g) if g.detonated => {
+                g.mana = 100;
+                "法力全满"
+            }
+            Game::Dragon(g) if g.carried > 0 => {
+                g.bats.clear();
+                "幼龙驱蝠"
+            }
+            _ => return None,
+        })
+    }
+}
+
+#[test]
+fn lucky_stages_grant_their_bonus_once_and_only_after_the_trigger() {
+    let mut g = Stage::new(GameKind::Ninja, 1);
+    let mut s = session(GameKind::Ninja, 1);
+    g.lucky = true;
+    g.tick(&mut s);
+    assert!(g.gift.is_none());
+    let Game::Ninja(n) = &mut g.game else {
+        unreachable!()
+    };
+    let before = n.limit;
+    n.carrying = true;
+    for _ in 0..200 {
+        g.tick(&mut s);
+    }
+    let Game::Ninja(n) = &g.game else {
+        unreachable!()
+    };
+    assert_eq!(n.limit, before + 3);
+    assert!(!g.lucky);
 }
 
 pub(super) fn sample(
@@ -266,7 +410,22 @@ pub(super) fn step(
         stage.frame += 1;
         return;
     }
+    if stage.frame == 0
+        && let Game::Journey(g) = &mut stage.game
+    {
+        g.coins += save.album.collected() as u16 * 3;
+    }
     let sound = stage.tick(&mut session);
+    #[cfg(feature = "devtools")]
+    if stage.touring {
+        // 无头回放仅合并渲染帧。每个物理步重新决策，走和实机相同的输入缓冲和判定。
+        for _ in 1..24 {
+            if session.finished {
+                break;
+            }
+            stage.tick(&mut session);
+        }
+    }
     if session.finished {
         save.record_challenge(&session, stage.goals(&session));
         save.store();
@@ -305,7 +464,7 @@ fn all_challenges_start_empty_and_fit_the_level_records() {
             levels += 1;
         }
     }
-    assert_eq!(levels + GameKind::Rally.max_level(), 150);
+    assert_eq!(levels + GameKind::Rally.max_level(), 186);
 }
 
 #[test]

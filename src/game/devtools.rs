@@ -58,6 +58,7 @@ enum Step {
     CheckState(AppState),
     CheckPaused(bool),
     CheckMine,
+    JourneyUntil(u8),
     CheckRespawn,
     CheckBomb {
         lit: usize,
@@ -973,11 +974,31 @@ fn script_for(scene: &str) -> Option<Script> {
                 (520., 280., GameKind::Knight),
                 (120., 380., GameKind::Mage),
                 (520., 380., GameKind::Dragon),
+                (120., 478., GameKind::Journey),
             ] {
                 s = s.click(x, y);
                 s.0.push(Step::CheckSelection(kind));
             }
             s.shot("menu_classic_page3")
+        }
+        "game_journey_wide" => {
+            let mut s = Script::default().goto_menu();
+            s.0.push(Step::SetDisplay(DisplayMode::Widescreen16x9));
+            s = s
+                .enter(GameKind::Journey, 30)
+                .click_world(0., -197.)
+                .click_world(259., 191.)
+                .click_world(-246., 43.)
+                .click_world(-246., 43.)
+                .click_world(245., -177.)
+                .tap(InputAction::Start);
+            s.0.push(Step::CheckPaused(true));
+            s = s.tap(InputAction::Start);
+            s.0.push(Step::JourneyUntil(81));
+            s = s.shot("game_journey_wide").tap(InputAction::Reset).wait(3);
+            s.0.push(Step::CheckSessionLevel(30));
+            s.0.push(Step::SetDisplay(DisplayMode::Classic4x3));
+            s
         }
         "game_rally" => Script::default()
             .goto_menu()
@@ -1521,6 +1542,7 @@ const ALL_SCENES: &[&str] = &[
     "game_dragon",
     "menu_classic_page3",
     "game_rally",
+    "game_journey_wide",
     "menu_stage",
     "menu_settings",
     "menu_controls",
@@ -1673,7 +1695,48 @@ pub(super) struct CapturePlugin {
 impl Plugin for CapturePlugin {
     fn build(&self, app: &mut App) {
         let mut steps = Vec::new();
-        if self.scene == "islands_wide" {
+        if self.scene == "journey_all" || self.scene == "journey" {
+            let mut tour = Script::default().goto_menu().enter(GameKind::Journey, 1);
+            let end = if self.scene == "journey" {
+                1
+            } else {
+                GameKind::Journey.max_level()
+            };
+            for level in 1..=end {
+                tour.0.push(Step::CheckSessionLevel(level));
+                tour = tour
+                    .shot("west_intro")
+                    .tap(InputAction::Primary)
+                    .tap(InputAction::Down)
+                    .tap(InputAction::Down);
+                if level == 1 {
+                    tour = tour.shot("west_shop");
+                }
+                tour = tour.tap(InputAction::Primary).tap(InputAction::Secondary);
+                tour.0.push(Step::JourneyUntil(if level % 6 == 0 {
+                    81
+                } else {
+                    49 + (level * 7) % 24
+                }));
+                tour = tour.shot("west_action");
+                tour.0.push(Step::JourneyUntil(100));
+                tour.0.push(Step::CheckResult { won: true });
+                if level == 1 || level == 36 {
+                    tour = tour.wait(4).shot("west_win");
+                }
+                if level < end {
+                    tour = tour.tap(InputAction::Start).wait(3);
+                }
+            }
+            tour = tour
+                .tap(InputAction::Back)
+                .wait(6)
+                .shot("west_menu")
+                .click(760., 43.)
+                .wait(3)
+                .shot("west_album");
+            steps = tour.0;
+        } else if self.scene == "islands_wide" {
             steps.push(Step::SetDisplay(DisplayMode::Widescreen16x9));
             for scene in ISLAND_SCENES {
                 steps.extend(script_for(scene).expect("注册的场景必须有脚本").0);
@@ -1779,6 +1842,7 @@ fn remember_script_input(keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput
 
 #[derive(SystemParam)]
 struct MapVisuals<'w, 's> {
+    islands: Option<ResMut<'w, super::islands::Stage>>,
     sudoku: Option<Res<'w, super::sudoku::SudokuStage>>,
     player: Query<'w, 's, (&'static Transform, &'static super::super_mario::MarioPlayer)>,
     camera: Query<'w, 's, &'static Transform, With<crate::common::pixel_canvas::InGameCamera>>,
@@ -1848,7 +1912,7 @@ fn drive_capture(
     mut next_state: ResMut<NextState<AppState>>,
     state: Res<State<AppState>>,
     board: Option<Res<super::board::BoardStage>>,
-    visuals: MapVisuals,
+    mut visuals: MapVisuals,
     mut exit: MessageWriter<AppExit>,
 ) {
     // 自动化期间只使用脚本键鼠，避免桌面真实输入和窗口焦点事件污染回归结果。
@@ -1928,6 +1992,17 @@ fn drive_capture(
             }
             Step::CheckPaused(paused) => {
                 assert_eq!(session.as_ref().expect("已进入对局").paused, *paused);
+            }
+            Step::JourneyUntil(percent) => {
+                if visuals
+                    .islands
+                    .as_mut()
+                    .expect("已进入西游")
+                    .tour_until(*percent, session.as_deref().expect("对局"))
+                {
+                    runner.cursor -= 1;
+                    return;
+                }
             }
             Step::CheckMine => {
                 let game = session.as_ref().expect("已进入矿洞");
@@ -2122,6 +2197,12 @@ fn drive_capture(
                 return;
             }
             Step::Shot(name) => {
+                let name = match (*name, session.as_deref()) {
+                    ("west_intro" | "west_action" | "west_win", Some(g)) => {
+                        format!("{name}_{:02}", g.level)
+                    }
+                    _ => name.to_string(),
+                };
                 commands
                     .spawn(Screenshot::primary_window())
                     .observe(save_to_disk(runner.out.join(format!("{name}_win.png"))));

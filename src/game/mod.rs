@@ -28,6 +28,7 @@ pub mod storybook;
 pub mod stroop;
 pub mod sudoku;
 mod super_mario;
+mod surprise;
 pub mod tank;
 mod training;
 
@@ -589,6 +590,13 @@ pub fn run() {
             .run_if(resource_exists::<board::BoardStage>),
     )
     .add_systems(
+        PostUpdate,
+        (surprise::trigger, surprise::animate)
+            .chain()
+            .before(TransformSystems::Propagate)
+            .run_if(in_state(AppState::Playing)),
+    )
+    .add_systems(
         OnExit(AppState::Playing),
         (
             cleanup::<GameEntity>,
@@ -653,7 +661,7 @@ fn setup_game(
         GameKind::Sokoban | GameKind::Ninja => MusicKind::Sokoban,
         GameKind::Schulte => MusicKind::Schulte,
         GameKind::Stroop => MusicKind::Stroop,
-        GameKind::Sudoku | GameKind::Mage => MusicKind::Sudoku,
+        GameKind::Sudoku | GameKind::Mage | GameKind::Journey => MusicKind::Sudoku,
         GameKind::Sliding => MusicKind::Sliding,
         GameKind::MazeRun | GameKind::Ruins | GameKind::Glide => MusicKind::MazeRun,
         GameKind::LinkUp | GameKind::Spirits | GameKind::Knight => MusicKind::LinkUp,
